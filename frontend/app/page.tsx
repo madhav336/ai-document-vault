@@ -1139,7 +1139,6 @@ export default function Home() {
                   display: "grid",
                   gridTemplateColumns: isMounted ? (isMobile ? "1fr" : "repeat(auto-fill, minmax(380px, 1fr))") : "repeat(auto-fill, minmax(380px, 1fr))",
                   gap: "20px",
-                  alignItems: "start",
                   paddingBottom: "40px"
                 }}>
                   {visible.map((bookmark, idx) => (

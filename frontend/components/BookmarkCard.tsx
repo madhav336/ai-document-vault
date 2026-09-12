@@ -50,6 +50,12 @@ export default function BookmarkCard({
         .filter(Boolean)
         .join(" · ");
 
+  // The 💡 line. key_insight was added to the schema after many items were
+  // enriched, so most older ones have none — fall back to the summary, which
+  // every item has. Keeps the row occupied on every card (so all cards are the
+  // same height) while showing real content rather than a spacer.
+  const insightText = bookmark.key_insight?.trim() || bookmark.summary?.trim() || "";
+
   // Render tag pills
   const maxVisibleTags = 3;
   const tags = bookmark.tags || [];
@@ -126,29 +132,31 @@ export default function BookmarkCard({
 
       {/* Middle Row: Key Insight (or Shimmer Animation if Processing) */}
       {isProcessing ? (
-        <div className="flex w-full flex-col gap-1.5 pr-10">
-          <div
-            className="h-3.5 w-full rounded"
-            style={{
-              background: "linear-gradient(90deg, var(--surface-hover) 25%, var(--border) 50%, var(--surface-hover) 75%)",
-              backgroundSize: "200% 100%",
-              animation: "shimmer 1.5s infinite linear",
-            }}
-          />
+        <div className="flex min-h-9 w-full flex-col gap-1.5 pr-10">
+          {["w-full", "w-3/5"].map(width => (
+            <div
+              key={width}
+              className={`h-3.5 rounded ${width}`}
+              style={{
+                background: "linear-gradient(90deg, var(--surface-hover) 25%, var(--border) 50%, var(--surface-hover) 75%)",
+                backgroundSize: "200% 100%",
+                animation: "shimmer 1.5s infinite linear",
+              }}
+            />
+          ))}
         </div>
       ) : (
-        bookmark.key_insight && (
-          <p
-            className="m-0 overflow-hidden text-ellipsis whitespace-nowrap pr-5 text-(length:--text-sm) leading-normal text-(--text-secondary)"
-            title={bookmark.key_insight}
-          >
-            💡 {bookmark.key_insight}
-          </p>
-        )
+        <p
+          className="m-0 line-clamp-2 min-h-9 pr-5 text-(length:--text-sm) leading-[1.45] text-(--text-secondary)"
+          title={insightText || undefined}
+        >
+          {insightText ? `💡 ${insightText}` : ""}
+        </p>
       )}
 
-      {/* Bottom Row: Tags list */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Bottom Row: Tags list. min-h keeps the row's footprint even when an
+          item has no tags, so cards don't come in four different heights. */}
+      <div className="flex min-h-7 flex-wrap items-center gap-2">
         {visibleTags.map(tag => {
           const active = selectedTag === tag;
           return (
