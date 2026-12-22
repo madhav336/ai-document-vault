@@ -110,7 +110,7 @@ function AssistantMessage({
 
         {citedSources.length > 0 && (
           <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-            <span className="mr-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-(--text-muted)">
+            <span className="mr-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-(--text-muted)">
               Sources
             </span>
             {citedSources.map(({ src, index }) => {
@@ -122,7 +122,7 @@ function AssistantMessage({
                   type="button"
                   onClick={() => onSelectSource(src)}
                   title={pageLabel ? `${label} — ${pageLabel}` : label}
-                  className="focus-ring inline-flex max-w-60 cursor-pointer items-center gap-1.5 rounded-lg border border-(--border) bg-(--surface) px-2 py-1 text-[11px] text-(--text-secondary) outline-none transition-colors duration-150 hover:border-(--accent)/40 hover:text-(--text)"
+                  className="focus-ring inline-flex max-w-60 cursor-pointer items-center gap-1.5 rounded-lg border border-(--border) bg-(--surface) px-2 py-1 text-[12px] text-(--text-secondary) outline-none transition-colors duration-150 hover:border-(--accent)/40 hover:text-(--text)"
                 >
                   <span className="font-bold text-(--accent)">{index}</span>
                   <span className="truncate">{label}</span>
@@ -185,7 +185,7 @@ function renderFormattedText(
               type="button"
               onClick={() => onSelectSource(source)}
               title={srcPages ? `${srcLabel} — ${srcPages}` : srcLabel}
-              className="focus-ring mx-0.5 inline-flex cursor-pointer items-center rounded border-none bg-(--accent)/20 px-[5px] align-super text-[10px] font-bold text-(--accent) outline-none hover:bg-(--accent)/35"
+              className="focus-ring mx-0.5 inline-flex cursor-pointer items-center rounded border-none bg-(--accent)/20 px-[5px] align-super text-[11px] font-bold text-(--accent) outline-none hover:bg-(--accent)/35"
             >
               {num}
             </button>

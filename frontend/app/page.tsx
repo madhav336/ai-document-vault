@@ -6,6 +6,7 @@ import { API_BASE } from "./config";
 import { Bookmark, ChatMessage, VaultStats } from "./types";
 import { useUploads } from "./useUploads";
 import { useVault } from "./useVault";
+import { useViewport } from "./useViewport";
 
 // Import modular components
 import MobileBar, { MOBILE_BAR_HEIGHT } from "../components/MobileBar";
@@ -101,7 +102,9 @@ function Vault() {
 
   // --- Global App State ---
   const [vaultStats, setVaultStats] = useState<VaultStats | null>(null);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    () => typeof window !== "undefined" && localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true"
+  );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -135,9 +138,8 @@ function Vault() {
   // --- Deletion State ---
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
 
-  // --- UI Context / Mounted State ---
-  const [isMounted, setIsMounted] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  // --- UI Context ---
+  const { isMobile, hasSidePanel } = useViewport();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false); // Mobile sidebar drawer state
 
   const { user, isLoaded } = useUser();
@@ -150,39 +152,6 @@ function Vault() {
     () => buildCategoryColor(resolvedTheme === "dark"),
     [resolvedTheme]
   );
-
-  // --- Layout Responsiveness & Mounting ---
-  useEffect(() => {
-    const checkRes = () => {
-      const isMobileVal = window.innerWidth <= 768;
-      requestAnimationFrame(() => {
-        setIsMobile(isMobileVal);
-      });
-    };
-    checkRes();
-    window.addEventListener("resize", checkRes);
-
-    const frame = requestAnimationFrame(() => {
-      setIsMounted(true);
-    });
-
-    return () => {
-      window.removeEventListener("resize", checkRes);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-
-  // Hydrate desktop sidebar collapse state
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
-      requestAnimationFrame(() => {
-        setIsSidebarCollapsed(collapsed);
-      });
-    }
-  }, []);
-
-
 
   const handleToggleSidebarCollapse = () => {
     const nextVal = !isSidebarCollapsed;
@@ -567,19 +536,20 @@ function Vault() {
     setSelectedCategory(null); setDialogTags(""); setCustomCategory("");
   }
 
-  // Close modal dialogs on ESC key
+  // Esc closes whatever is on top, one layer at a time
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { 
-      if (e.key === "Escape") {
-        closeDialog();
-        setDeleteTargetId(null);
-      }
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (deleteTargetId !== null) setDeleteTargetId(null);
+      else if (isDialogOpen) closeDialog();
+      else if (isSettingsOpen) setIsSettingsOpen(false);
+      else if (isSidebarOpen) setIsSidebarOpen(false);
+      // While typing in the composer, Esc only leaves the field
+      else if ((e.target as HTMLElement).id !== SEARCH_INPUT_ID) openItem(null);
     }
-    if (isDialogOpen || deleteTargetId !== null) { 
-      window.addEventListener("keydown", onKey); 
-      return () => window.removeEventListener("keydown", onKey); 
-    }
-  }, [isDialogOpen, deleteTargetId]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteTargetId, isDialogOpen, isSettingsOpen, isSidebarOpen, openItem]);
 
   // --- Data Selectors ---
   const categories = useMemo(() => {
@@ -617,8 +587,11 @@ function Vault() {
   // layout with the composer docked at the bottom.
   const isConversationView = isAskMode && (chatMessages.length > 0 || isChatLoading);
   const desktopSidebarWidth = isSidebarCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED;
-  const showDetailRightPanel = !isMobile && openedItem !== null;
-  const rightPanelPadding = showDetailRightPanel ? 420 : 0;
+  const rightPanelPadding = hasSidePanel && openedItem ? 420 : 0;
+  // dvh follows the browser's own bars as they show and hide, where 100vh would
+  // leave the bottom of the page (and the chat box) behind them on phones.
+  const viewportHeight = isMobile ? `calc(100dvh - ${MOBILE_BAR_HEIGHT}px)` : "100dvh";
+  const gridColumns = `repeat(auto-fill, minmax(min(100%, ${hasSidePanel ? 380 : 320}px), 1fr))`;
 
   // The sidebar's search affordance focuses the one input the page already owns
   // rather than duplicating search state up here.
@@ -646,7 +619,7 @@ function Vault() {
       {/* ══════════════════════════════ APP SHELL ═════════════════════════════ */}
       <Show when="signed-in">
         <div
-          style={{ display: "flex", flexDirection: "column", minHeight: "100vh", background: "var(--bg)" }}
+          style={{ display: "flex", flexDirection: "column", minHeight: "100dvh", background: "var(--bg)" }}
           onDragEnter={handleDragEnter}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
@@ -669,7 +642,7 @@ function Vault() {
           )}
 
           {/* Mobile-only chrome — the desktop shell has no top bar at all */}
-          {isMounted && isMobile && (
+          {isMobile && (
             <MobileBar
               onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
               onOpenChat={enterAskMode}
@@ -695,7 +668,6 @@ function Vault() {
               isMobile={isMobile}
               isMobileOpen={isSidebarOpen}
               onCloseMobile={() => setIsSidebarOpen(false)}
-              isMounted={isMounted}
               onOpenChat={enterAskMode}
               onOpenAdd={openAddDialog}
               onUploadFiles={uploadFiles}
@@ -706,22 +678,21 @@ function Vault() {
             {/* Main Application Feed Column */}
             <main
               style={{
-                marginLeft: isMounted ? (isMobile ? 0 : `${desktopSidebarWidth}px`) : `${SIDEBAR_WIDTH_EXPANDED}px`,
-                marginRight: isMounted ? `${rightPanelPadding}px` : 0,
+                marginLeft: isMobile ? 0 : `${desktopSidebarWidth}px`,
+                marginRight: `${rightPanelPadding}px`,
                 flex: 1,
+                minWidth: 0,
                 display: "flex",
                 flexDirection: "column",
                 // A running conversation pins the composer to the bottom, so the
                 // column takes a definite height and scrolls internally instead
                 // of letting the whole page grow.
-                height: isConversationView
-                  ? (isMobile ? `calc(100vh - ${MOBILE_BAR_HEIGHT}px)` : "100vh")
-                  : undefined,
+                height: isConversationView ? viewportHeight : undefined,
                 overflow: isConversationView ? "hidden" : undefined,
-                minHeight: isMounted && isMobile ? `calc(100vh - ${MOBILE_BAR_HEIGHT}px)` : "100vh",
+                minHeight: viewportHeight,
                 position: "relative",
                 transition: "margin-left 0.2s cubic-bezier(0.16, 1, 0.3, 1), margin-right 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
-                padding: isMounted ? (isMobile ? "24px 20px" : "40px 48px") : "40px 48px",
+                padding: isMobile ? (isConversationView ? "14px 16px" : "24px 16px") : "40px 48px",
               }}
             >
             <div
@@ -838,7 +809,7 @@ function Vault() {
                     <button
                       onClick={() => setSelectedTag(null)}
                       aria-label={`Clear tag filter: ${selectedTag}`}
-                      className="focus-ring inline-flex items-center gap-1 rounded-[20px] border px-2.5 py-0.75 text-[11px] font-semibold outline-none"
+                      className="focus-ring inline-flex items-center gap-1 rounded-[20px] border px-2.5 py-0.75 text-[12px] font-semibold outline-none"
                       style={{
                         background: "color-mix(in srgb, var(--accent) 15%, transparent)",
                         borderColor: "color-mix(in srgb, var(--accent) 40%, transparent)",
@@ -859,7 +830,7 @@ function Vault() {
               {!isAskMode && isBusy && visible.length === 0 && (
                 <div style={{
                   display: "grid",
-                  gridTemplateColumns: isMounted ? (isMobile ? "1fr" : "repeat(auto-fill, minmax(380px, 1fr))") : "repeat(auto-fill, minmax(380px, 1fr))",
+                  gridTemplateColumns: gridColumns,
                   gap: "16px"
                 }}>
                   {[1, 2, 3].map(i => (
@@ -941,7 +912,7 @@ function Vault() {
                   opacity: isSearching ? 0.55 : 1,
                   transition: "opacity 0.15s ease",
                   display: "grid",
-                  gridTemplateColumns: isMounted ? (isMobile ? "1fr" : "repeat(auto-fill, minmax(380px, 1fr))") : "repeat(auto-fill, minmax(380px, 1fr))",
+                  gridTemplateColumns: gridColumns,
                   gap: "20px",
                   paddingBottom: "40px"
                 }}>
@@ -975,7 +946,7 @@ function Vault() {
               onDelete={setDeleteTargetId}
               onAskAboutThis={handleAskAboutThis}
               getCategoryColor={getCategoryColor}
-              isMobile={isMobile}
+              isOverlay={!hasSidePanel}
               relatedBookmarks={relatedBookmarks}
               isRelatedLoading={isRelatedLoading}
               onSelectBookmark={openItem}
@@ -988,7 +959,6 @@ function Vault() {
               isOpen={isSettingsOpen}
               onClose={() => setIsSettingsOpen(false)}
               handleHtmlImport={handleHtmlImport}
-              isMobile={isMobile}
             />
           </div>
         </div>

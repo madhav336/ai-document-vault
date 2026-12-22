@@ -88,8 +88,8 @@
   --space-10: 40px;
 
   /* Typography */
-  --text-xs: 11px;
-  --text-sm: 12px;
+  --text-xs: 12px;
+  --text-sm: 13px;
   --text-base: 14px;
   --text-lg: 16px;
   --text-xl: 18px;
@@ -175,6 +175,11 @@ select option {
 @keyframes shimmer {
   0%   { background-position: -400px 0; }
   100% { background-position: 400px 0; }
+}
+
+/* iPhones zoom the whole page in when a focused field's text is under 16px */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px; }
 }
 
 /* Respect the OS "reduce motion" setting: keep state changes instant rather

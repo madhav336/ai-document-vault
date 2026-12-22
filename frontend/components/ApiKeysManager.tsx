@@ -88,7 +88,7 @@ export default function ApiKeysManager() {
           <p className="mb-1.5 font-semibold text-(--accent)">
             Copy this key now — it won&apos;t be shown again:
           </p>
-          <code className="block break-all rounded-md bg-(--surface-hover) p-2 text-[11px]">
+          <code className="block break-all rounded-md bg-(--surface-hover) p-2 text-[12px]">
             {createdKey}
           </code>
           <Button
@@ -119,7 +119,7 @@ export default function ApiKeysManager() {
         </Button>
       </div>
 
-      {error && <p className="mb-2.5 text-[11px] text-(--danger)" role="alert">{error}</p>}
+      {error && <p className="mb-2.5 text-[12px] text-(--danger)" role="alert">{error}</p>}
 
       {keys.length > 0 && (
         <div className="flex flex-col gap-1.5">
@@ -130,11 +130,11 @@ export default function ApiKeysManager() {
             >
               <div>
                 <div className="font-medium text-(--text)">{k.name}</div>
-                <div className="text-[11px] text-(--text-muted)">{k.key_prefix}…</div>
+                <div className="text-[12px] text-(--text-muted)">{k.key_prefix}…</div>
               </div>
               <button
                 onClick={() => handleRevoke(k.id)}
-                className="focus-ring rounded-md border border-(--danger)/30 px-2 py-1 text-[11px] text-(--danger) outline-none"
+                className="focus-ring rounded-md border border-(--danger)/30 px-2 py-1 text-[12px] text-(--danger) outline-none"
               >
                 Revoke
               </button>

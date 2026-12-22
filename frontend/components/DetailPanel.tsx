@@ -14,7 +14,8 @@ interface DetailPanelProps {
   onDelete: (id: number) => void;
   onAskAboutThis: (title: string) => void;
   getCategoryColor: (cat: string) => string;
-  isMobile: boolean;
+  /** Slide over the page instead of sitting beside the grid. */
+  isOverlay: boolean;
   relatedBookmarks: Bookmark[];
   isRelatedLoading: boolean;
   onSelectBookmark: (item: Bookmark) => void;
@@ -22,7 +23,7 @@ interface DetailPanelProps {
   reanalyzingId: number | null;
 }
 
-const labelClass = "mb-2 block text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]";
+const labelClass = "mb-2 block text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]";
 const dividerClass = "my-5 h-px bg-[var(--border)]";
 const actionBtnClass =
   "focus-ring flex flex-1 items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] outline-none transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-[var(--text)]";
@@ -36,7 +37,7 @@ export default function DetailPanel({
   onDelete,
   onAskAboutThis,
   getCategoryColor,
-  isMobile,
+  isOverlay,
   relatedBookmarks,
   isRelatedLoading,
   onSelectBookmark,
@@ -84,16 +85,16 @@ export default function DetailPanel({
     <div
       onClick={e => e.stopPropagation()}
       className={
-        isMobile
-          ? "flex h-full w-full flex-col border-l border-(--border) bg-(--surface-overlay) shadow-(--shadow-lg)"
+        isOverlay
+          ? "flex h-full w-full max-w-105 flex-col border-l border-(--border) bg-(--surface-overlay) shadow-(--shadow-lg)"
           : "fixed bottom-0 right-0 top-0 z-90 flex w-105 flex-col border-l border-(--border) bg-(--surface-overlay) shadow-(--shadow-lg)"
       }
       style={{ animation: "slideInRight var(--transition-smooth) both", height: "100%" }}
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between border-b border-(--border) px-5 py-4">
-        <span className="text-[11px] font-semibold tracking-wider text-(--text-muted)">ITEM DETAILS</span>
-        <IconButton onClick={onClose} aria-label="Close bookmark details" className="rounded-full">
+        <span className="text-[12px] font-semibold tracking-wider text-(--text-muted)">ITEM DETAILS</span>
+        <IconButton onClick={onClose} aria-label="Close details" className="rounded-full">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
@@ -102,7 +103,7 @@ export default function DetailPanel({
       </div>
 
       {/* Panel Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-6">
         {/* Title and Favicon / document icon */}
         <div className="mb-4 flex items-start gap-3">
           {isUrl ? (
@@ -180,7 +181,7 @@ export default function DetailPanel({
         {/* Metadata section */}
         <div className="mb-4 flex flex-wrap gap-2">
           <span
-            className="rounded-[20px] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.03em]"
+            className="rounded-[20px] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.03em]"
             style={
               isProcessing
                 ? { background: "var(--surface-hover)", color: "var(--text-muted)", border: "1px solid var(--border)" }
@@ -194,7 +195,7 @@ export default function DetailPanel({
             {isProcessing ? "Analyzing..." : (bookmark.category || "Uncategorized")}
           </span>
           {bookmark.is_archived && (
-            <span className="rounded bg-(--danger-bg) px-1.5 py-0.5 text-[9px] font-bold text-(--danger)">
+            <span className="rounded bg-(--danger-bg) px-1.5 py-0.5 text-[11px] font-bold text-(--danger)">
               ARCHIVED
             </span>
           )}
@@ -206,7 +207,7 @@ export default function DetailPanel({
             {bookmark.tags.map(tag => (
               <span
                 key={tag}
-                className="rounded-[20px] border border-(--accent)/20 bg-(--accent)/8 px-2 py-0.5 text-[10px] font-semibold text-(--accent)"
+                className="rounded-[20px] border border-(--accent)/20 bg-(--accent)/8 px-2 py-0.5 text-[11px] font-semibold text-(--accent)"
               >
                 {tag}
               </span>
@@ -288,7 +289,7 @@ export default function DetailPanel({
                       <div className="overflow-hidden text-ellipsis whitespace-nowrap text-xs font-medium text-(--text)">
                         {rel.title}
                       </div>
-                      <div className="text-[10px] text-(--text-muted)">{relDomain}</div>
+                      <div className="text-[11px] text-(--text-muted)">{relDomain}</div>
                     </div>
                   </button>
                 );
@@ -352,7 +353,7 @@ export default function DetailPanel({
     </div>
   );
 
-  return isMobile ? (
+  return isOverlay ? (
     <div
       onClick={onClose}
       className="fixed inset-0 z-150 flex justify-end backdrop-blur-sm"

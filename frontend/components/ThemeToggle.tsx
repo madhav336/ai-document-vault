@@ -55,7 +55,7 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
             onClick={() => setPreference(opt.value)}
             aria-pressed={active}
             title={opt.label}
-            className={`focus-ring flex h-6.5 flex-1 cursor-pointer items-center justify-center rounded-lg border-none outline-none transition-colors duration-150 ${
+            className={`focus-ring flex h-6.5 pointer-coarse:h-9 flex-1 cursor-pointer items-center justify-center rounded-lg border-none outline-none transition-colors duration-150 ${
               active
                 ? "bg-(--surface-hover) text-(--text)"
                 : "bg-transparent text-(--text-muted) hover:text-(--text-secondary)"

@@ -7,16 +7,14 @@ interface SettingsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   handleHtmlImport: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  isMobile: boolean;
 }
 
-const sectionTitleClass = "mb-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]";
+const sectionTitleClass = "mb-2.5 text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]";
 
 export default function SettingsDrawer({
   isOpen,
   onClose,
   handleHtmlImport,
-  isMobile,
 }: SettingsDrawerProps) {
   if (!isOpen) return null;
 
@@ -28,12 +26,12 @@ export default function SettingsDrawer({
     >
       <div
         onClick={e => e.stopPropagation()}
-        className={`flex h-full flex-col border-l border-(--border) bg-(--surface-overlay) shadow-(--shadow-lg) ${isMobile ? "w-full" : "w-95"}`}
+        className="flex h-full w-full max-w-95 flex-col border-l border-(--border) bg-(--surface-overlay) shadow-(--shadow-lg)"
         style={{ animation: "slideInRight var(--transition-smooth) both" }}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-(--border) px-5 py-4">
-          <span className="text-[11px] font-semibold tracking-wider text-(--text-muted)">SETTINGS</span>
+          <span className="text-[12px] font-semibold tracking-wider text-(--text-muted)">SETTINGS</span>
           <IconButton onClick={onClose} aria-label="Close settings" className="rounded-full">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -43,7 +41,7 @@ export default function SettingsDrawer({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-6">
           <h2 className="mb-4 text-(length:--text-lg) font-bold tracking-[-0.3px] text-(--text)">Vault customization</h2>
 
           {/* Import Section */}
@@ -79,11 +77,11 @@ export default function SettingsDrawer({
             <Card className="flex flex-col gap-2 p-4 text-[13px] leading-normal text-(--text-secondary)">
               <div className="flex justify-between">
                 <span>Focus search bar</span>
-                <kbd className="rounded border border-(--border) bg-(--surface-hover) px-1.5 py-0.5 text-[11px]">/</kbd>
+                <kbd className="rounded border border-(--border) bg-(--surface-hover) px-1.5 py-0.5 text-[12px]">/</kbd>
               </div>
               <div className="flex justify-between">
                 <span>Close drawer / modal</span>
-                <kbd className="rounded border border-(--border) bg-(--surface-hover) px-1.5 py-0.5 text-[11px]">ESC</kbd>
+                <kbd className="rounded border border-(--border) bg-(--surface-hover) px-1.5 py-0.5 text-[12px]">ESC</kbd>
               </div>
             </Card>
           </div>
