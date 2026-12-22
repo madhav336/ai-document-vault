@@ -3,7 +3,8 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { Show, useAuth, useUser } from "@clerk/nextjs";
 import { API_BASE } from "./config";
-import { Bookmark, ChatMessage, VaultStats } from "./types";
+import { Bookmark, VaultStats } from "./types";
+import { useChat } from "./useChat";
 import { useUploads } from "./useUploads";
 import { useVault } from "./useVault";
 import { useViewport } from "./useViewport";
@@ -24,6 +25,7 @@ import Button from "../components/ui/Button";
 import { useTheme } from "../components/ThemeProvider";
 
 const SIDEBAR_COLLAPSED_KEY = "vault_sidebar_collapsed";
+const MODE_KEY = "vault_mode";
 
 // Category colors are drawn as foreground (icon strokes, chip text) on the page
 // surface, so each needs a darker variant for the light theme and a lighter one
@@ -125,10 +127,19 @@ function Vault() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   // --- RAG Chat State ---
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const chat = useChat();
   const [chatInput, setChatInput] = useState("");
-  const [isChatLoading, setIsChatLoading] = useState(false);
-  const [composerMode, setComposerMode] = useState<ComposerMode>("browse");
+  // Remembered for the tab, so a refresh returns to the conversation
+  const [composerMode, setComposerMode] = useState<ComposerMode>(
+    () => typeof window !== "undefined" && sessionStorage.getItem(MODE_KEY) === "ask" ? "ask" : "browse"
+  );
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(MODE_KEY, composerMode);
+    } catch {
+      // Storage is full or blocked: a refresh just opens on the library
+    }
+  }, [composerMode]);
 
   // --- Related Bookmarks State ---
   const [relatedBookmarks, setRelatedBookmarks] = useState<Bookmark[]>([]);
@@ -377,52 +388,12 @@ function Vault() {
   }
 
   // --- RAG Chat Assistant ---
-  async function sendChatMessage() {
-    if (!chatInput.trim() || isChatLoading) return;
-    const userMsg = chatInput.trim();
-    setChatInput("");
-    
-    const newUserMessage: ChatMessage = { role: 'user', content: userMsg };
-    const currentHistory = [...chatMessages];
-    setChatMessages(prev => [...prev, newUserMessage]);
-    setIsChatLoading(true);
-
-    try {
-      const token = await getToken();
-      const res = await fetch(`${API_BASE}/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          message: userMsg,
-          history: currentHistory.slice(-20).map(m => ({ role: m.role, content: m.content }))
-        })
-      });
-      
-      if (!res.ok) throw new Error();
-      
-      const data = await res.json();
-      if (data) {
-        setChatMessages(prev => [...prev, {
-          role: 'model',
-          content: data.response,
-          sources: data.sources
-        }]);
-      }
-    } catch {
-      setChatMessages(prev => [...prev, {
-        role: 'model',
-        content: "Failed to connect to the assistant. Please try again."
-      }]);
-    } finally {
-      setIsChatLoading(false);
-    }
-  }
-
   function handleSubmitAsk() {
-    sendChatMessage();
+    chat.send(chatInput.trim());
+    setChatInput("");
+    // The first question swaps in the docked field, so carry the cursor over.
+    // Not on phones, where the keyboard would cover the answer.
+    if (!isMobile) requestAnimationFrame(focusSearchInput);
   }
 
   // Every "ask" entry point flips the composer rather than opening a separate
@@ -585,7 +556,7 @@ function Vault() {
   // An empty Ask view keeps the hero composer and scrolls like the vault does;
   // once there is a transcript the column switches to a fixed-height chat
   // layout with the composer docked at the bottom.
-  const isConversationView = isAskMode && (chatMessages.length > 0 || isChatLoading);
+  const isConversationView = isAskMode && chat.messages.length > 0;
   const desktopSidebarWidth = isSidebarCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED;
   const rightPanelPadding = hasSidePanel && openedItem ? 420 : 0;
   // dvh follows the browser's own bars as they show and hide, where 100vh would
@@ -719,7 +690,8 @@ function Vault() {
                   chatInput={chatInput}
                   setChatInput={setChatInput}
                   onSubmitAsk={handleSubmitAsk}
-                  isChatLoading={isChatLoading}
+                  isAnswering={chat.isAnswering}
+                  onStopAnswer={chat.stop}
                   rankedTags={rankedTags}
                   selectedTag={selectedTag}
                   setSelectedTag={setSelectedTag}
@@ -750,11 +722,12 @@ function Vault() {
               {isAskMode && (
                 <>
                   <Conversation
-                    messages={chatMessages}
-                    isLoading={isChatLoading}
+                    messages={chat.messages}
+                    isAnswering={chat.isAnswering}
+                    onRetry={chat.retry}
                     onSelectSource={openItem}
                     onBackToVault={() => setComposerMode("browse")}
-                    onNewConversation={() => setChatMessages([])}
+                    onNewConversation={chat.clear}
                     onUseSuggestion={prompt => {
                       setChatInput(prompt);
                       focusSearchInput();
@@ -774,7 +747,8 @@ function Vault() {
                       chatInput={chatInput}
                       setChatInput={setChatInput}
                       onSubmitAsk={handleSubmitAsk}
-                      isChatLoading={isChatLoading}
+                      isAnswering={chat.isAnswering}
+                      onStopAnswer={chat.stop}
                       rankedTags={rankedTags}
                       selectedTag={selectedTag}
                       setSelectedTag={setSelectedTag}

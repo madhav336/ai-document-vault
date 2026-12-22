@@ -8,6 +8,7 @@ export const SEARCH_INPUT_ID = "vault-composer-input";
 const ACCEPT_UPLOAD = ".pdf,.txt,.md,.markdown,.docx";
 const MAX_INPUT_HEIGHT = 200;
 const TAG_CHIP_LIMIT = 8;
+const MAX_QUESTION_LENGTH = 4000; // the server refuses anything longer
 
 export interface RankedTag {
   tag: string;
@@ -22,7 +23,8 @@ interface ComposerProps {
   chatInput: string;
   setChatInput: (v: string) => void;
   onSubmitAsk: () => void;
-  isChatLoading: boolean;
+  isAnswering: boolean;
+  onStopAnswer: () => void;
   rankedTags: RankedTag[];
   selectedTag: string | null;
   setSelectedTag: (tag: string | null) => void;
@@ -46,7 +48,8 @@ export default function Composer({
   chatInput,
   setChatInput,
   onSubmitAsk,
-  isChatLoading,
+  isAnswering,
+  onStopAnswer,
   rankedTags,
   selectedTag,
   setSelectedTag,
@@ -114,7 +117,7 @@ export default function Composer({
     };
   }, [isAddMenuOpen]);
 
-  const canSubmit = isAsk && chatInput.trim().length > 0 && !isChatLoading;
+  const canSubmit = isAsk && chatInput.trim().length > 0 && !isAnswering;
 
   const submit = () => {
     if (!canSubmit) return;
@@ -308,6 +311,7 @@ export default function Composer({
           value={value}
           onChange={e => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
+          maxLength={isAsk ? MAX_QUESTION_LENGTH : undefined}
           placeholder={
             // Short enough to stay on one line on a phone
             isMobile
@@ -317,8 +321,21 @@ export default function Composer({
           className="max-h-50 flex-1 resize-none self-center border-none bg-transparent py-1.5 text-[15px] leading-6 text-(--text) outline-none placeholder:text-(--text-muted)"
         />
 
-        {/* "/" hint while browsing an untouched field; send button while asking */}
-        {isAsk ? (
+        {/* "/" hint while browsing an untouched field; send button while asking,
+            which becomes a stop button while an answer is being written */}
+        {isAsk && isAnswering ? (
+          <button
+            type="button"
+            onClick={onStopAnswer}
+            aria-label="Stop answering"
+            title="Stop answering"
+            className="focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-(--chip-bg) text-(--text) outline-none transition-colors duration-150 hover:bg-(--surface-hover)"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+            </svg>
+          </button>
+        ) : isAsk ? (
           <button
             type="button"
             onClick={submit}
@@ -330,16 +347,10 @@ export default function Composer({
                 : "cursor-not-allowed bg-(--chip-bg) text-(--text-muted)"
             }`}
           >
-            {isChatLoading ? (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" style={{ animation: "spin 0.8s linear infinite" }} aria-hidden="true">
-                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
-              </svg>
-            ) : (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="12" y1="19" x2="12" y2="5" />
-                <polyline points="5 12 12 5 19 12" />
-              </svg>
-            )}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="12" y1="19" x2="12" y2="5" />
+              <polyline points="5 12 12 5 19 12" />
+            </svg>
           </button>
         ) : (
           <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1">

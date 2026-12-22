@@ -33,6 +33,10 @@ export type ChatMessage = {
   role: 'user' | 'model';
   content: string;
   sources?: ChatSource[];
+  /** The answer is still arriving. */
+  isWriting?: boolean;
+  /** Why the answer is missing or incomplete. */
+  error?: string;
 };
 
 export type VaultStats = {
