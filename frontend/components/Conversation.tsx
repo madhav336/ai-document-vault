@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import { ChatMessage, ChatSource } from "../app/types";
 import ChatMessages from "./ChatMessages";
 import { RankedTag } from "./Composer";
 
 interface ConversationProps {
   messages: ChatMessage[];
-  isLoading: boolean;
+  isAnswering: boolean;
+  onRetry: () => void;
   onSelectSource: (source: ChatSource) => void;
   onBackToVault: () => void;
   onNewConversation: () => void;
@@ -19,7 +20,8 @@ interface ConversationProps {
 
 export default function Conversation({
   messages,
-  isLoading,
+  isAnswering,
+  onRetry,
   onSelectSource,
   onBackToVault,
   onNewConversation,
@@ -42,6 +44,18 @@ export default function Conversation({
 
     return out.slice(0, 3);
   }, [rankedTags, categories]);
+
+  /* Follow the answer as it grows, unless the reader has scrolled up. Sending a
+     question always returns to the end. */
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const isFollowing = useRef(true);
+  useLayoutEffect(() => {
+    isFollowing.current = true;
+  }, [messages.length]);
+  useLayoutEffect(() => {
+    const el = transcriptRef.current;
+    if (el && isFollowing.current) el.scrollTop = el.scrollHeight;
+  }, [messages]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -78,8 +92,17 @@ export default function Conversation({
       </div>
 
       {/* Transcript */}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-6 pr-1">
-        {messages.length === 0 && !isLoading ? (
+      <div
+        ref={transcriptRef}
+        onScroll={e => {
+          const el = e.currentTarget;
+          isFollowing.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        }}
+        role="log"
+        aria-busy={isAnswering}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6 pr-1"
+      >
+        {messages.length === 0 ? (
           <div className="pt-6">
             <p className="mb-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-(--text-muted)">
               Try asking
@@ -102,7 +125,7 @@ export default function Conversation({
             </p>
           </div>
         ) : (
-          <ChatMessages messages={messages} isLoading={isLoading} onSelectSource={onSelectSource} />
+          <ChatMessages messages={messages} onRetry={onRetry} onSelectSource={onSelectSource} />
         )}
       </div>
     </div>

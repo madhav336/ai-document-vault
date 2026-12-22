@@ -42,6 +42,9 @@ class FakeAI:
         self.text = "Some page text."
         self.extraction_error = None
         self.summary_error = None
+        self.answer = ["Indexes ", "speed up reads [1]."]  # chat answer, in pieces
+        self.answer_error_after = None  # fail once this many pieces are sent
+        self.prompts = []
 
     def extract(self, *args):
         if self.extraction_error:
@@ -74,6 +77,20 @@ def ai(monkeypatch):
         async def embed_content(self, **kwargs):
             embedding = type("Embedding", (), {"values": [0.1] * 768})
             return type("Response", (), {"embeddings": [embedding]})
+
+        async def generate_content(self, contents, **kwargs):
+            fake.prompts.append(contents)
+            return type("Response", (), {"text": "".join(fake.answer)})
+
+        async def generate_content_stream(self, contents, **kwargs):
+            fake.prompts.append(contents)
+
+            async def pieces():
+                for i, text in enumerate(fake.answer):
+                    if i == fake.answer_error_after:
+                        raise RuntimeError("model unavailable")
+                    yield type("Part", (), {"text": text})
+            return pieces()
 
     monkeypatch.setattr(main, "extract_url", fake.extract_url)
     monkeypatch.setattr(main, "extract_file", fake.extract)

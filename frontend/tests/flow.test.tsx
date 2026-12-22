@@ -28,7 +28,7 @@ const item = (id: number, title: string, extra: Partial<Bookmark> = {}): Bookmar
 });
 
 type Reply = { status?: number; body: unknown };
-type Handler = (url: URL, init: RequestInit) => Reply | Promise<Reply>;
+type Handler = (url: URL, init: RequestInit) => Reply | Response | Promise<Reply | Response>;
 
 let library: Bookmark[];
 let calls: string[];
@@ -82,17 +82,22 @@ beforeEach(() => {
     const endpoint = `${init.method ?? "GET"} ${url.pathname.replace(/\d+/, ":id")}`;
     calls.push(endpoint);
     if (!handlers[endpoint]) throw new Error(`Unexpected request: ${endpoint}`);
-    const { status = 200, body } = await handlers[endpoint](url, init);
+    const reply = await handlers[endpoint](url, init);
     init.signal?.throwIfAborted();
+    if (reply instanceof Response) return reply;
+    const { status = 200, body } = reply;
     return new Response(JSON.stringify(body), { status });
   });
   vi.stubGlobal("XMLHttpRequest", FakeUpload);
-  // Node has its own localStorage global, which hides the simulated browser's
-  const stored = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value),
-  });
+  // Node has its own storage globals, which hide the simulated browser's
+  for (const name of ["localStorage", "sessionStorage"]) {
+    const stored = new Map<string, string>();
+    vi.stubGlobal(name, {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+  }
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -246,14 +251,169 @@ test("a saved link appears immediately and then finishes in place", async () => 
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 
-test("a citation opens its item even when it isn't in the list", async () => {
-  await open();
-  const cited = item(99, "Archived paper", { is_archived: true });
-  handlers["POST /chat"] = () => ({ body: { response: "It is in the paper [1].", sources: [cited] } });
+const askBox = () => screen.getByPlaceholderText(/ask anything/i);
+const ask = (question: string) => userEvent.type(askBox(), `${question}{Enter}`);
+
+/** Answers /chat by hand, one piece at a time. */
+function fakeChat() {
+  const requests: { message: string; history: unknown[]; signal: AbortSignal; send: (...events: object[]) => Promise<void>; sendRaw: (text: string) => Promise<void>; end: () => Promise<void> }[] = [];
+  handlers["POST /chat"] = (_, init) => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: c => { stream = c; } });
+    const signal = init.signal!;
+    signal.addEventListener("abort", () => stream.error(signal.reason));
+    const sendRaw = (text: string) => act(async () => stream.enqueue(new TextEncoder().encode(text)));
+    requests.push({
+      ...JSON.parse(init.body as string), signal, sendRaw,
+      send: (...events) => sendRaw(events.map(e => JSON.stringify(e) + "\n").join("")),
+      end: () => act(async () => stream.close()),
+    });
+    return new Response(body);
+  };
+  return requests;
+}
+
+const text = (value: string) => ({ type: "text", text: value });
+const done = { type: "done" };
+
+async function openChat() {
+  const view = await open();
   await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-  await userEvent.type(screen.getByPlaceholderText(/ask anything/i), "Where is it?{Enter}");
-  await userEvent.click(await screen.findByRole("button", { name: "1" }));
+  return view;
+}
+
+test("a citation opens its item even when it isn't in the list", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("Where is it?");
+  await chat[0].send({ type: "sources", sources: [item(99, "Archived paper", { is_archived: true })] }, text("In the paper [1]."), done);
+  await userEvent.click(screen.getByRole("button", { name: "1" }));
   expect(panel("Archived paper")).toBeTruthy();
+});
+
+test("an answer appears as it is written, without half-finished symbols", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("How do indexes work?");
+  expect(screen.getByText("Searching your vault…")).toBeTruthy();
+  const log = screen.getByRole("log");
+
+  await chat[0].send({ type: "sources", sources: [item(1, "React docs")] }, text("They are **fa"));
+  expect(log.textContent).toContain("They are fa");
+  expect(log.textContent).not.toContain("*");
+  await chat[0].send(text("st** [1"));
+  expect(log.textContent).toMatch(/They are fast $/);
+  // A line split across two network packets, in the middle of a character
+  const bytes = JSON.stringify(text("] – café")) + "\n";
+  await chat[0].sendRaw(bytes.slice(0, 20));
+  await chat[0].sendRaw(bytes.slice(20));
+  await chat[0].send(done);
+  expect(log.textContent).toContain("They are fast 1 – café");
+  expect(screen.queryByRole("button", { name: "Stop answering" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(askBox()));
+});
+
+test("headings are shown as headings, even while arriving", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("Compare them");
+  await chat[0].send(text("Two kinds:\n##"));
+  expect(screen.getByRole("log").textContent).not.toContain("#");
+  await chat[0].send(text("# Model-free\nPPO"), done);
+  expect(screen.getByRole("heading", { name: "Model-free" })).toBeTruthy();
+  expect(screen.getByRole("log").textContent).not.toContain("#");
+});
+
+test("an answer that is cut off keeps its text, and can be retried", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("First?");
+  await chat[0].send(text("One."), done);
+  await ask("Second?");
+  await chat[1].send(text("Half an ans"));
+  await chat[1].end(); // the connection drops, with no "done"
+  expect(screen.getByText("Half an ans")).toBeTruthy();
+  expect(screen.getByText("The answer was cut off.")).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(chat[2].message).toBe("Second?");
+  expect(chat[2].history).toEqual([{ role: "user", content: "First?" }, { role: "model", content: "One." }]);
+  await chat[2].send(text("Two."), done);
+  expect(screen.queryByText("Half an ans")).toBeNull();
+  expect(screen.getAllByText("Second?")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a refused question explains itself, and isn't sent as history", async () => {
+  await openChat();
+  handlers["POST /chat"] = () => ({ status: 429, body: {} });
+  await ask("Too fast?");
+  expect(await screen.findByText(/wait a minute/i)).toBeTruthy();
+  const chat = fakeChat();
+  await ask("Now?");
+  expect(chat[0].history).toEqual([]);
+});
+
+test("stopping an answer keeps what was written", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("Tell me everything");
+  await chat[0].send(text("To begin with"));
+  await userEvent.click(screen.getByRole("button", { name: "Stop answering" }));
+  expect(chat[0].signal.aborted).toBe(true);
+  expect(await screen.findByText("You stopped this answer.")).toBeTruthy();
+  expect(screen.getByText("To begin with")).toBeTruthy();
+});
+
+test("a new conversation drops the answer still being written", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("Old question");
+  await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(chat[0].signal.aborted).toBe(true);
+  await act(async () => {});
+  expect(screen.queryByText("Old question")).toBeNull();
+  expect(screen.getByText("Try asking")).toBeTruthy();
+});
+
+test("the conversation survives a refresh, but isn't shown to another account", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("First?");
+  await chat[0].send(text("One."), done);
+  await ask("Second?");
+  await chat[1].send(text("Half"));
+
+  cleanup(); // a refresh, part-way through the second answer
+  const view = render(<Home />);
+  expect(screen.getByText("One.")).toBeTruthy();
+  expect(screen.getByText(/reloaded before this answer finished/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+
+  auth.userId = "bob";
+  view.rerender(<Home />);
+  expect(screen.queryByText("One.")).toBeNull();
+  auth.userId = "alice";
+  view.rerender(<Home />);
+  expect(screen.getByText("One.")).toBeTruthy();
+});
+
+test("the transcript follows the answer unless you scroll up to read", async () => {
+  const chat = fakeChat();
+  await openChat();
+  await ask("Long one?");
+  const log = screen.getByRole("log");
+  Object.defineProperties(log, { scrollHeight: { value: 1000 }, clientHeight: { value: 300 } });
+  await chat[0].send(text("a"));
+  expect(log.scrollTop).toBe(1000);
+
+  log.scrollTop = 100;
+  fireEvent.scroll(log);
+  await chat[0].send(text("b"));
+  expect(log.scrollTop).toBe(100);
+  await chat[0].send(done);
+  await ask("Next?");
+  expect(log.scrollTop).toBe(1000);
 });
 
 // ── Panels and screen sizes ──────────────────────────────────────────────────

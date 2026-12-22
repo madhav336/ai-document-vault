@@ -5,14 +5,15 @@ import asyncio
 import logging
 import secrets
 from datetime import datetime, timedelta
-from typing import List
+from typing import List, Literal
 from urllib.parse import urlparse
 
 import jwt as pyjwt
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, Request, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from bs4 import BeautifulSoup
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 from google import genai
@@ -45,6 +46,10 @@ EMBED_BATCH_SIZE = 100
 CHAT_CHUNK_TOP_K = 8
 CHAT_CHUNK_DISTANCE = 0.65
 CHAT_CONTEXT_CHAR_BUDGET = 12000
+CHAT_MODEL = "gemini-3-flash-preview"
+# What one chat request may send to the model, so a single call can't run up the bill
+CHAT_MAX_MESSAGE_CHARS = 4000
+CHAT_MAX_HISTORY_MESSAGES = 20
 
 logger = logging.getLogger("main")
 
@@ -217,13 +222,16 @@ class BookmarkMessageResponse(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    role: str  # "user" or "model"
+    role: Literal["user", "model"]
     content: str
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(max_length=CHAT_MAX_MESSAGE_CHARS)
     history: List[ChatMessage] = []
+    # True sends the answer as it is written (see _stream_answer). Otherwise the
+    # whole answer comes back at once as a ChatResponse.
+    stream: bool = False
 
 
 class ChatSource(BookmarkResponse):
@@ -1123,8 +1131,97 @@ def get_vault_stats(
         raise HTTPException(status_code=500, detail="Failed to retrieve vault statistics.")
 
 
+CHAT_SYSTEM_INSTRUCTION = (
+    "You are the AI Assistant for the user's document vault (saved links and uploaded documents).\n"
+    "Answer the user's question using ONLY the provided Source context list.\n"
+    "If the answer cannot be inferred from the context, say you couldn't find it in their vault.\n"
+    "Format your answer with only these: paragraphs, \"- \" bullets, **bold** and \"### \" headings. Write formulas "
+    "in plain text with Unicode symbols (e.g. r = α·x − λ·y), never LaTeX. Cite the sources you refer to using bracketed index numbers "
+    "directly within your sentences. Every paragraph and bullet that uses a source must contain at least one "
+    "citation, written exactly like [1] or [1][2]: only the number goes in the brackets, never a page or title. "
+    "Do not add a separate sources list at the end."
+)
+
+
+def find_relevant_chunks(db: Session, user_id: str, query_vector: list) -> list:
+    """The passages closest to the question across the user's unarchived items,
+    as (chunk, parent item) pairs. The distance limit keeps irrelevant content
+    out of the prompt."""
+    distance = Chunk.embedding.cosine_distance(query_vector)
+    return (
+        db.query(Chunk, Bookmark)
+        .join(Bookmark, Chunk.document_id == Bookmark.id)
+        .filter(
+            Chunk.user_id == user_id,
+            Chunk.embedding.is_not(None),
+            Bookmark.is_archived == False,
+            distance < CHAT_CHUNK_DISTANCE,
+        )
+        .order_by(distance)
+        .limit(CHAT_CHUNK_TOP_K)
+        .all()
+    )
+
+
+def build_chat_context(chunk_hits: list) -> tuple[str, List[ChatSource]]:
+    """Turn retrieved passages into prompt text and a source list. Each document
+    gets one citation number, even when several of its passages were retrieved."""
+    sources: dict[int, ChatSource] = {}  # document id -> source, in citation order
+    numbers: dict[int, int] = {}         # document id -> citation number
+    blocks = []
+    budget = CHAT_CONTEXT_CHAR_BUDGET
+    for chunk, doc in chunk_hits:
+        if doc.id not in sources:
+            sources[doc.id] = ChatSource.model_validate(doc)
+            numbers[doc.id] = len(sources)
+        loc = f", p. {chunk.page_number}" if chunk.page_number else ""
+        piece = chunk.content[:budget]
+        budget -= len(piece)
+        # Recorded here, inside the loop, so a page is only ever reported when
+        # its passage actually made it into the context before the budget ran out.
+        cited = sources[doc.id].cited_pages
+        if chunk.page_number and chunk.page_number not in cited:
+            sources[doc.id].cited_pages = sorted([*cited, chunk.page_number])
+        blocks.append(f"Source [{numbers[doc.id]}] ({doc.title or doc.file_name or 'Untitled'}{loc}):\n{piece}")
+        if budget <= 0:
+            break
+    return "\n\n".join(blocks), list(sources.values())
+
+
+def _event(**data) -> str:
+    return json.dumps(data) + "\n"
+
+
+async def _stream_fixed(text: str):
+    yield _event(type="text", text=text)
+    yield _event(type="done")
+
+
+async def _stream_answer(contents: list, config: types.GenerateContentConfig, sources: List[ChatSource]):
+    """The answer as one JSON object per line: the sources first, then the text in
+    pieces, then "done". A failure part-way sends "error" instead of "done", since
+    the 200 status has already gone out by then."""
+    yield _event(type="sources", sources=[s.model_dump(mode="json") for s in sources])
+    wrote_text = False
+    try:
+        stream = await client.aio.models.generate_content_stream(
+            model=CHAT_MODEL, contents=contents, config=config
+        )
+        async for part in stream:
+            if part.text:
+                wrote_text = True
+                yield _event(type="text", text=part.text)
+    except Exception as e:
+        logger.error(f"Gemini generation failure in RAG chat: {e}", exc_info=True)
+        yield _event(type="error")
+        return
+    yield _event(type="done" if wrote_text else "error")
+
+
 @app.post("/chat", response_model=ChatResponse)
+@limiter.limit("20/minute")
 async def chat_with_vault(
+    request: Request,
     payload: ChatRequest,
     db: Session = Depends(get_db),
     user_id: str = Depends(get_current_user)
@@ -1133,15 +1230,18 @@ async def chat_with_vault(
     if not clean_message:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 
+    def reply(text: str):
+        """An answer that needs no AI call."""
+        if payload.stream:
+            return _streaming_response(_stream_fixed(text))
+        return {"response": text, "sources": []}
+
     # Chat needs two Gemini calls (embed + generate) per message, so it's
     # gated by the daily quota rather than degrading gracefully like search.
     if not check_and_consume_ai_quota(db, user_id):
-        return {
-            "response": "You've reached your daily AI usage limit. Please try chatting again tomorrow.",
-            "sources": []
-        }
+        return reply("You've reached your daily AI usage limit. Please try chatting again tomorrow.")
 
-    # A. Generate embedding for query
+    # A. Embed the question
     query_vector = None
     try:
         embed_resp = await client.aio.models.embed_content(
@@ -1158,111 +1258,56 @@ async def chat_with_vault(
     if not query_vector:
         raise HTTPException(status_code=500, detail="Failed to compute query vector representation.")
 
-    # B. Retrieve the most relevant CHUNKS across the user's items (page-level RAG),
-    # under a distance threshold so irrelevant content never reaches the prompt.
+    # B. Retrieve the closest passages
     try:
-        chunk_hits = (
-            db.query(Chunk, Bookmark)
-            .join(Bookmark, Chunk.document_id == Bookmark.id)
-            .filter(
-                Chunk.user_id == user_id,
-                Chunk.embedding.is_not(None),
-                Bookmark.is_archived == False,
-                Chunk.embedding.cosine_distance(query_vector) < CHAT_CHUNK_DISTANCE,
-            )
-            .order_by(Chunk.embedding.cosine_distance(query_vector))
-            .limit(CHAT_CHUNK_TOP_K)
-            .all()
-        )
+        chunk_hits = find_relevant_chunks(db, user_id, query_vector)
     except Exception as e:
         logger.error(f"Database query failure in RAG chat: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Database transaction failed.")
 
     if not chunk_hits:
-        return {
-            "response": "I couldn't find anything relevant in your vault for that. Try saving more, or rephrasing your question.",
-            "sources": []
-        }
+        return reply("I couldn't find anything relevant in your vault for that. Try saving more, or rephrasing your question.")
 
-    # C. Build a deduped, ordered source list (one citation index per document,
-    # even when several of its chunks were retrieved) and a char-budgeted context.
-    sources = []              # ordered unique parent documents
-    source_index = {}         # document_id -> citation number
-    pages_by_doc = {}         # document_id -> set of pages that reached the prompt
-    context_blocks = []
-    budget = CHAT_CONTEXT_CHAR_BUDGET
-    for chunk, doc in chunk_hits:
-        if doc.id not in source_index:
-            sources.append(doc)
-            source_index[doc.id] = len(sources)
-        idx = source_index[doc.id]
-        loc = f", p. {chunk.page_number}" if chunk.page_number else ""
-        piece = chunk.content[:budget]
-        budget -= len(piece)
-        # Recorded here, inside the loop, so a page is only ever reported when
-        # its passage actually made it into the context before the budget ran out.
-        if chunk.page_number:
-            pages_by_doc.setdefault(doc.id, set()).add(chunk.page_number)
-        context_blocks.append(f"Source [{idx}] ({doc.title or doc.file_name or 'Untitled'}{loc}):\n{piece}")
-        if budget <= 0:
-            break
+    context, sources = build_chat_context(chunk_hits)
+    # Writing the answer takes seconds and needs no database, so don't hold a
+    # connection for it.
+    db.close()
 
-    context_str = "\n\n".join(context_blocks)
-
-    system_instruction = (
-        "You are the AI Assistant for the user's document vault (saved links and uploaded documents).\n"
-        "Answer the user's question using ONLY the provided Source context list.\n"
-        "If the answer cannot be inferred from the context, say you couldn't find it in their vault.\n"
-        "Format your answer in clean markdown. Cite the sources you refer to using bracketed index numbers "
-        "(e.g. [1], [2]) directly within your sentences (do not construct a separate sources list at the end)."
+    # C. Ask Gemini, with only the recent history to keep token costs down
+    contents = [
+        types.Content(role=msg.role, parts=[types.Part.from_text(text=msg.content)])
+        for msg in payload.history[-CHAT_MAX_HISTORY_MESSAGES:]
+    ]
+    contents.append(types.Content(
+        role="user",
+        parts=[types.Part.from_text(text=f"Context:\n{context}\n\nUser Question: {clean_message}")]
+    ))
+    config = types.GenerateContentConfig(
+        system_instruction=CHAT_SYSTEM_INSTRUCTION,
+        temperature=0.3,
+        # The answer is already in the passages. More thinking only delayed the
+        # first word (about 4s instead of 1s) without better citations.
+        thinking_config=types.ThinkingConfig(thinking_level="low"),
     )
 
-    # Compile chat history — cap at last 20 messages to control Gemini token costs.
-    # Older context is less relevant and significantly inflates input token counts.
-    trimmed_history = payload.history[-20:] if len(payload.history) > 20 else payload.history
+    if payload.stream:
+        return _streaming_response(_stream_answer(contents, config, sources))
 
-    contents = []
-    for msg in trimmed_history:
-        contents.append(
-            types.Content(
-                role=msg.role,
-                parts=[types.Part.from_text(text=msg.content)]
-            )
-        )
-    
-    # Append the current prompt containing the retrieved context
-    prompt = f"Context:\n{context_str}\n\nUser Question: {clean_message}"
-    contents.append(
-        types.Content(
-            role="user",
-            parts=[types.Part.from_text(text=prompt)]
-        )
-    )
-
-    # D. Query Gemini
     try:
-        response = await client.aio.models.generate_content(
-            model="gemini-3-flash-preview",
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=0.3
-            )
-        )
-        ai_reply = response.text if response.text else "Sorry, I could not generate a response."
+        response = await client.aio.models.generate_content(model=CHAT_MODEL, contents=contents, config=config)
     except Exception as e:
         logger.error(f"Gemini generation failure in RAG chat: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="AI generation failed.")
+    return {"response": response.text or "Sorry, I could not generate a response.", "sources": sources}
 
-    # Attach the contributing page numbers so citations can point at a page,
-    # not just a document.
-    chat_sources = []
-    for doc in sources:
-        source_model = ChatSource.model_validate(doc)
-        source_model.cited_pages = sorted(pages_by_doc.get(doc.id, ()))
-        chat_sources.append(source_model)
 
-    return {"response": ai_reply, "sources": chat_sources}
+def _streaming_response(events) -> StreamingResponse:
+    return StreamingResponse(
+        events,
+        media_type="application/x-ndjson",
+        # Ask proxies to pass each piece on immediately instead of collecting them
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 # ── API Keys (used by the browser extension) ─────────────────────────────────
