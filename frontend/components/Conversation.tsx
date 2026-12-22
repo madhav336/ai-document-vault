@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { ChatMessage } from "../app/types";
+import { ChatMessage, ChatSource } from "../app/types";
 import ChatMessages from "./ChatMessages";
 import { RankedTag } from "./Composer";
 
 interface ConversationProps {
   messages: ChatMessage[];
   isLoading: boolean;
-  onSelectSource: (id: number) => void;
+  onSelectSource: (source: ChatSource) => void;
   onBackToVault: () => void;
   onNewConversation: () => void;
   onUseSuggestion: (prompt: string) => void;

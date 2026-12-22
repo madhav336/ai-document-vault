@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { API_BASE } from "../app/config";
 import { useAuth } from "@clerk/nextjs";
 import Button from "./ui/Button";
 import Card from "./ui/Card";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 type ApiKey = {
   id: number;
