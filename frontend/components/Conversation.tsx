@@ -120,8 +120,8 @@ export default function Conversation({
               ))}
             </div>
             <p className="mt-5 max-w-140 text-[12px] leading-relaxed text-(--text-muted)">
-              Answers are built only from passages retrieved out of your own items — if nothing
-              relevant clears the similarity threshold, it says so rather than guessing.
+              Answers are built only from passages found in your own items. If they don&apos;t hold
+              the answer, it says so rather than guessing.
             </p>
           </div>
         ) : (

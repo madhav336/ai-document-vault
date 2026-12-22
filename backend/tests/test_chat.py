@@ -89,6 +89,13 @@ def test_pages_cut_by_the_context_budget_are_not_cited(passages, monkeypatch):
     assert [(s.title, s.cited_pages) for s in sources] == [("Postgres", [6])]
 
 
+def test_every_retrieved_passage_fits_in_the_prompt(passages):
+    doc = passages[0][1]
+    hits = [(Chunk(content=f"{n}" * main.chunking.CHUNK_SIZE_CHARS), doc) for n in range(main.CHAT_CHUNK_TOP_K)]
+    context, _ = main.build_chat_context(hits)
+    assert all(chunk.content in context for chunk, _ in hits)
+
+
 def test_only_recent_history_is_sent(api, ai, passages):
     history = [{"role": "user" if i % 2 == 0 else "model", "content": f"turn {i}"} for i in range(30)]
     ask(api, history=history)

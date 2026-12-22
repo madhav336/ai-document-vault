@@ -1,0 +1,399 @@
+{
+  "answerable": [
+    {
+      "question": "In dev mode, how will I find out that a route isn't being prerendered because of uncached data?",
+      "document": "getting-started/caching.md",
+      "evidence": "surfaces a validation insight in the dev overlay",
+      "answer_mentions": [
+        "overlay"
+      ]
+    },
+    {
+      "question": "What are the different ways I can host a Next.js app?",
+      "document": "getting-started/deploying.md",
+      "evidence": "deployed as a Node.js server, Docker container, static export",
+      "answer_mentions": [
+        "docker"
+      ]
+    },
+    {
+      "question": "How do I use a font file I have on disk rather than one from Google?",
+      "document": "getting-started/fonts.md",
+      "evidence": "import the `localFont` function from",
+      "answer_mentions": [
+        "localfont"
+      ]
+    },
+    {
+      "question": "Where in the project do I put static image files so pages can use them?",
+      "document": "getting-started/images.md",
+      "evidence": "You can store static files, like images and fonts, under a folder called",
+      "answer_mentions": [
+        "public"
+      ]
+    },
+    {
+      "question": "Do I have to configure WebStorm to tell apart files that are all called page.tsx?",
+      "document": "getting-started/installation.md",
+      "evidence": "show the folder for same-named files automatically",
+      "answer_mentions": [
+        "automatic"
+      ]
+    },
+    {
+      "question": "Why does reading query string values stop my page from being static?",
+      "document": "getting-started/layouts-and-pages.md",
+      "evidence": "requires an incoming request to read the search parameters from",
+      "answer_mentions": [
+        "request"
+      ]
+    },
+    {
+      "question": "I have an endless scrolling table full of links and it makes too many requests. What should I turn off?",
+      "document": "getting-started/linking-and-navigating.md",
+      "evidence": "when rendering large lists of links",
+      "answer_mentions": [
+        "prefetch"
+      ]
+    },
+    {
+      "question": "What does the viewport tag that gets added by default do?",
+      "document": "getting-started/metadata-and-og-images.md",
+      "evidence": "sets the viewport width and scale for the website",
+      "answer_mentions": [
+        "width"
+      ]
+    },
+    {
+      "question": "After changing a cookie on the server, does React rebuild the whole page or keep what's there?",
+      "document": "getting-started/mutating-data.md",
+      "evidence": "The server update applies to the current React tree",
+      "answer_mentions": [
+        "current react tree",
+        "preserv",
+        "keep",
+        "retain"
+      ]
+    },
+    {
+      "question": "How can I group pages in folders without the folder name showing up in the address?",
+      "document": "getting-started/project-structure.md",
+      "evidence": "create a group to keep related routes together",
+      "answer_mentions": [
+        "parenthes",
+        "route group"
+      ]
+    },
+    {
+      "question": "Is it safe to rely on Proxy alone for logging users in and managing their sessions?",
+      "document": "getting-started/proxy.md",
+      "evidence": "it should not be used as a full session management or authorization solution",
+      "answer_mentions": [
+        "should not",
+        "shouldn't",
+        "not be used",
+        "not recommended",
+        "not safe"
+      ]
+    },
+    {
+      "question": "Which function suits a shop's product list where slightly old data for a moment is fine?",
+      "document": "getting-started/revalidating.md",
+      "evidence": "This is ideal for content where a slight delay in updates is acceptable",
+      "answer_mentions": [
+        "revalidatetag"
+      ]
+    },
+    {
+      "question": "Should I use the Link component to point at an API endpoint?",
+      "document": "getting-started/route-handlers.md",
+      "evidence": "Link to them with a plain `<a>` element instead of",
+      "answer_mentions": [
+        "<a>",
+        "anchor"
+      ]
+    },
+    {
+      "question": "Can components all over my app read a theme context if the root is rendered on the server?",
+      "document": "getting-started/server-and-client-components.md",
+      "evidence": "all other Client Components throughout your app will be able to consume this context",
+      "answer_mentions": [
+        "provider"
+      ]
+    },
+    {
+      "question": "What happens if my main language model is down?",
+      "document": "guides/ai-models.md",
+      "evidence": "tries each backup model in order if the primary model fails",
+      "answer_mentions": [
+        "backup",
+        "fallback"
+      ]
+    },
+    {
+      "question": "Where should I put error tracking code that has to start before the app becomes interactive?",
+      "document": "guides/analytics.md",
+      "evidence": "This is ideal for setting up global analytics, error tracking, or performance monitoring tools",
+      "answer_mentions": [
+        "instrumentation-client"
+      ]
+    },
+    {
+      "question": "What does it cost to prefetch a sidebar full of logged-in chat links?",
+      "document": "guides/authentication-with-cache-components.md",
+      "evidence": "that prefetch costs one server invocation per link",
+      "answer_mentions": [
+        "one server invocation",
+        "per link",
+        "each link"
+      ]
+    },
+    {
+      "question": "My job runs longer than the hosting platform lets a function run. What should I do?",
+      "document": "guides/background-jobs.md",
+      "evidence": "split work that takes longer than your platform's maximum function duration into several steps",
+      "answer_mentions": [
+        "step"
+      ]
+    },
+    {
+      "question": "When I refresh cached content on demand, how do I get the CDN to drop its old copy too?",
+      "document": "guides/cdn-caching.md",
+      "evidence": "trigger CDN purges alongside your revalidation call",
+      "answer_mentions": [
+        "purge"
+      ]
+    },
+    {
+      "question": "How do I keep the build cache between CircleCI runs?",
+      "document": "guides/ci-build-caching.md",
+      "evidence": "If you do not have a `save_cache` key",
+      "answer_mentions": [
+        "save_cache"
+      ]
+    },
+    {
+      "question": "How can I restart my hand-written Node server automatically when I edit it?",
+      "document": "guides/custom-server.md",
+      "evidence": "you can set up `nodemon`",
+      "answer_mentions": [
+        "nodemon"
+      ]
+    },
+    {
+      "question": "Can I build with my own version of webpack rather than the bundled one?",
+      "document": "guides/custom-webpack.md",
+      "evidence": "pass `--custom-webpack` to",
+      "answer_mentions": [
+        "--custom-webpack"
+      ]
+    },
+    {
+      "question": "What must an adapter do to be listed as verified?",
+      "document": "guides/deploying-to-platforms.md",
+      "evidence": "The adapter source code is publicly available",
+      "answer_mentions": [
+        "open source",
+        "open-source",
+        "publicly"
+      ]
+    },
+    {
+      "question": "How do I get rid of the little badge in the corner during development?",
+      "document": "guides/devtools.md",
+      "evidence": "to hide the idle badge",
+      "answer_mentions": [
+        "show indicator",
+        "devindicators"
+      ]
+    },
+    {
+      "question": "If the same environment variable is set in several files, which one wins?",
+      "document": "guides/environment-variables.md",
+      "evidence": "in order, stopping once the variable is found",
+      "answer_mentions": [
+        "process.env"
+      ]
+    },
+    {
+      "question": "With several servers sharing a cache, what happens if refreshing the tags throws an error?",
+      "document": "guides/how-revalidation-works.md",
+      "evidence": "the exception propagates as a request failure",
+      "answer_mentions": [
+        "request fail",
+        "propagat",
+        "fail the request",
+        "fails the request"
+      ]
+    },
+    {
+      "question": "How do I make the first visitor to a page that wasn't prebuilt wait for the finished page instead of seeing a placeholder?",
+      "document": "guides/incremental-static-regeneration-cache-components.md",
+      "evidence": "makes the first request wait for the complete static page",
+      "answer_mentions": [
+        "ensurestatic"
+      ]
+    },
+    {
+      "question": "Where does the instrumentation file go if my code lives in src?",
+      "document": "guides/instrumentation.md",
+      "evidence": "then place the file inside `src` alongside",
+      "answer_mentions": [
+        "src"
+      ]
+    },
+    {
+      "question": "How should I store translated text for each language?",
+      "document": "guides/internationalization.md",
+      "evidence": "a mapping from some key to a localized string",
+      "answer_mentions": [
+        "dictionar"
+      ]
+    },
+    {
+      "question": "Is it dangerous to put structured data on a page with JSON.stringify?",
+      "document": "guides/json-ld.md",
+      "evidence": "does not sanitize malicious strings used in XSS injection",
+      "answer_mentions": [
+        "xss"
+      ]
+    },
+    {
+      "question": "Can one page mix content built ahead of time with content made fresh for each visitor?",
+      "document": "guides/keeping-pages-static.md",
+      "evidence": "combine prerendered UI, cached content, and request-specific content",
+      "answer_mentions": [
+        "cache components",
+        "suspense"
+      ]
+    },
+    {
+      "question": "How can I avoid sending a heavy component to the browser until it's actually used?",
+      "document": "guides/lazy-loading.md",
+      "evidence": "defer loading of **Client Components** and imported libraries",
+      "answer_mentions": [
+        "dynamic",
+        "lazy"
+      ]
+    },
+    {
+      "question": "Which tool lets a coding agent see recent requests and whether they hit the cache?",
+      "document": "guides/mcp.md",
+      "evidence": "Get recent App Router request timelines",
+      "answer_mentions": [
+        "get_request_insights"
+      ]
+    },
+    {
+      "question": "How do I stop the server from loading every page into memory when it boots?",
+      "document": "guides/memory-usage.md",
+      "evidence": "set the `experimental.preloadEntriesOnStart` flag to `false`",
+      "answer_mentions": [
+        "preloadentriesonstart"
+      ]
+    },
+    {
+      "question": "Why can a page still open without a connection if I never visited it?",
+      "document": "guides/offline-support.md",
+      "evidence": "that prefetch is what makes the shell available offline",
+      "answer_mentions": [
+        "prefetch"
+      ]
+    },
+    {
+      "question": "Do I need to do anything to bundle npm packages that only run on the server?",
+      "document": "guides/package-bundling.md",
+      "evidence": "are automatically bundled by Next.js",
+      "answer_mentions": [
+        "automatic"
+      ]
+    },
+    {
+      "question": "What request does a CDN send to the origin to finish the dynamic part of a page?",
+      "document": "guides/ppr-platform-guide.md",
+      "evidence": "with the `next-resume: 1` header",
+      "answer_mentions": [
+        "next-resume"
+      ]
+    },
+    {
+      "question": "What does it mean for a platform to support a feature at full speed rather than just correctly?",
+      "document": "guides/rendering-philosophy.md",
+      "evidence": "means features achieve their optimal performance characteristics",
+      "answer_mentions": [
+        "performance fidelity"
+      ]
+    },
+    {
+      "question": "The command line tool can't find my dev server. How do I point it at the right one?",
+      "document": "guides/request-insights.md",
+      "evidence": "pass the active origin with `--url",
+      "answer_mentions": [
+        "--url"
+      ]
+    },
+    {
+      "question": "How do I switch to a different Sass compiler?",
+      "document": "guides/sass.md",
+      "evidence": "You can use the `implementation` property",
+      "answer_mentions": [
+        "implementation"
+      ]
+    },
+    {
+      "question": "If someone clicks three buttons quickly, do the server calls run at the same time?",
+      "document": "guides/server-actions.md",
+      "evidence": "the second waits for the first to finish",
+      "answer_mentions": [
+        "sequential",
+        "one at a time",
+        "wait"
+      ]
+    },
+    {
+      "question": "Can a page be interactive without shipping any React client code?",
+      "document": "guides/server-and-client-boundary.md",
+      "evidence": "Built-in browser and HTML behavior can provide interactivity",
+      "answer_mentions": [
+        "html",
+        "browser"
+      ]
+    },
+    {
+      "question": "Does Google Analytics count page views when users move between pages without a full reload?",
+      "document": "guides/third-party-libraries.md",
+      "evidence": "will send pageview data without any configuration",
+      "answer_mentions": [
+        "automatic",
+        "without any configuration"
+      ]
+    },
+    {
+      "question": "Why does my page jump around when an embedded clip loads?",
+      "document": "guides/videos.md",
+      "evidence": "A video without dimensions collapses and then pushes the rest of the page down",
+      "answer_mentions": [
+        "dimension",
+        "width"
+      ]
+    },
+    {
+      "question": "Why isn't my crossfade animating when only the content on the same page changes?",
+      "document": "guides/view-transitions.md",
+      "evidence": "treat the old and new content as an exit/enter pair",
+      "answer_mentions": [
+        "key"
+      ]
+    }
+  ],
+  "unanswerable": [
+    "How much does the Vercel Pro plan cost per month?",
+    "How do I deploy a Django app?",
+    "What is the capital of Australia?",
+    "How do I undo my last git commit?",
+    "How do I write a computed property in Vue?",
+    "What are the side effects of ibuprofen?",
+    "How do I add an index to a Postgres column?",
+    "Who won the 2018 football World Cup?"
+  ]
+}
