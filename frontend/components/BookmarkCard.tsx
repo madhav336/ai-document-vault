@@ -69,7 +69,7 @@ export default function BookmarkCard({
   return (
     <div
       onClick={onClick}
-      className="group relative flex cursor-pointer flex-col gap-4 overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-6 shadow-(--shadow-sm) transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-(--accent)/30 hover:shadow-(--shadow-glow)"
+      className="group relative flex cursor-pointer flex-col gap-4 overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-5 sm:p-6 shadow-(--shadow-sm) transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-(--accent)/30 hover:shadow-(--shadow-glow)"
       style={{ animation: "fadeUp var(--transition-smooth) both", animationDelay: `${Math.min(index, 8) * 30}ms` }}
     >
       {/* Top Row: Favicon, Title, Category, Duration */}
@@ -91,7 +91,7 @@ export default function BookmarkCard({
                   className="h-4.5 w-4.5 rounded-[3px]"
                 />
                 <div
-                  className="hidden h-4.5 w-4.5 items-center justify-center rounded-[3px] text-[10px] font-bold text-(--on-accent)"
+                  className="hidden h-4.5 w-4.5 items-center justify-center rounded-[3px] text-[11px] font-bold text-(--on-accent)"
                   style={{ background: categoryColor }}
                 >
                   {bookmark.category ? bookmark.category[0].toUpperCase() : "U"}
@@ -117,7 +117,7 @@ export default function BookmarkCard({
         {/* Right side Category + Duration */}
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <span
-            className="rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.03em]"
+            className="rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.03em]"
             style={
               isProcessing
                 ? { background: "var(--surface-hover)", color: "var(--text-muted)", border: "1px solid var(--border)" }
@@ -132,13 +132,13 @@ export default function BookmarkCard({
           >
             {isProcessing ? "Analyzing..." : isFailed ? "Failed" : (bookmark.category || "Uncategorized")}
           </span>
-          <span className="text-[11px] text-(--text-muted)">{timeAgo(bookmark.created_at)}</span>
+          <span className="text-[12px] text-(--text-muted)">{timeAgo(bookmark.created_at)}</span>
         </div>
       </div>
 
       {/* Middle Row: Key Insight (or Shimmer Animation if Processing) */}
       {isProcessing ? (
-        <div className="flex min-h-9 w-full flex-col gap-1.5 pr-10">
+        <div className="flex min-h-[38px] w-full flex-col gap-1.5 pr-10">
           {["w-full", "w-3/5"].map(width => (
             <div
               key={width}
@@ -153,7 +153,7 @@ export default function BookmarkCard({
         </div>
       ) : (
         <p
-          className="m-0 line-clamp-2 min-h-9 pr-5 text-(length:--text-sm) leading-[1.45] text-(--text-secondary)"
+          className="m-0 line-clamp-2 min-h-[38px] pr-5 text-(length:--text-sm) leading-[1.45] text-(--text-secondary)"
           title={bodyText || undefined}
         >
           {bodyText}
@@ -173,7 +173,7 @@ export default function BookmarkCard({
                 setSelectedTag(active ? null : tag);
               }}
               aria-pressed={active}
-              className={`focus-ring whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold outline-none transition-colors duration-150 ${
+              className={`focus-ring whitespace-nowrap rounded-full border px-2.5 py-1 pointer-coarse:py-1.5 text-[12px] font-semibold outline-none transition-colors duration-150 ${
                 active
                   ? "border-(--accent) bg-(--accent) text-(--on-accent)"
                   : "border-(--accent)/30 bg-(--accent)/10 text-(--accent)"
@@ -185,20 +185,22 @@ export default function BookmarkCard({
         })}
 
         {overflowCount > 0 && (
-          <span className="whitespace-nowrap rounded-full bg-(--surface-hover) px-2 py-1 text-[11px] font-medium text-(--text-muted)">
+          <span className="whitespace-nowrap rounded-full bg-(--surface-hover) px-2 py-1 text-[12px] font-medium text-(--text-muted)">
             +{overflowCount}
           </span>
         )}
 
         {bookmark.is_archived && (
-          <span className="whitespace-nowrap rounded bg-(--danger-bg) px-1.5 py-0.5 text-[9px] font-bold text-(--danger)">
+          <span className="whitespace-nowrap rounded bg-(--danger-bg) px-1.5 py-0.5 text-[11px] font-bold text-(--danger)">
             ARCHIVED
           </span>
         )}
 
-        {/* Action buttons (fade-in on card hover or keyboard focus) */}
+        {/* Action buttons, shown on hover or keyboard focus. Touch screens have no
+            hover, so there they would be invisible but still tappable: the same
+            actions are in the detail panel instead. */}
         <div
-          className="absolute bottom-5 right-6 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+          className="absolute bottom-5 right-6 flex gap-1 opacity-0 [@media(hover:none)]:hidden transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
           onClick={e => e.stopPropagation()}
         >
           <IconButton

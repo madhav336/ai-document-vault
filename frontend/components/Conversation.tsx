@@ -49,7 +49,7 @@ export default function Conversation({
       <div className="mb-5 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-(--border) pb-3.5">
         <div className="flex items-center gap-2.5">
           <h2 className="text-[15px] font-bold tracking-[-0.2px] text-(--text)">Ask your vault</h2>
-          <span className="text-[11px] text-(--text-muted)">
+          <span className="text-[12px] text-(--text-muted)">
             grounded in {itemCount} item{itemCount === 1 ? "" : "s"}
           </span>
         </div>

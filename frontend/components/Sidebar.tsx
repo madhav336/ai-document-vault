@@ -31,7 +31,6 @@ interface SidebarProps {
   isMobile: boolean;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
-  isMounted: boolean;
   onOpenChat: () => void;
   onOpenAdd: () => void;
   onUploadFiles: (files: File[]) => void;
@@ -152,7 +151,7 @@ function NavRow({
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="px-2.5 pb-1.5 pt-0.5 text-[10px] font-bold uppercase tracking-[0.09em] text-(--text-muted)">
+    <div className="px-2.5 pb-1.5 pt-0.5 text-[11px] font-bold uppercase tracking-[0.09em] text-(--text-muted)">
       {children}
     </div>
   );
@@ -174,7 +173,6 @@ export default function Sidebar({
   isMobile,
   isMobileOpen,
   onCloseMobile,
-  isMounted,
   onOpenChat,
   onOpenAdd,
   onUploadFiles,
@@ -190,8 +188,10 @@ export default function Sidebar({
 
   const asideStyle: React.CSSProperties = {
     width: `${width}px`,
-    left: isMounted ? (isMobile ? (isMobileOpen ? 0 : `-${SIDEBAR_WIDTH_EXPANDED}px`) : 0) : 0,
-    transition: "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), left 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
+    left: isMobile && !isMobileOpen ? `-${SIDEBAR_WIDTH_EXPANDED}px` : 0,
+    // Off screen it must not be reachable with the Tab key either
+    visibility: isMobile && !isMobileOpen ? "hidden" : "visible",
+    transition: "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), left 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.25s",
   };
 
   const getCategoryCount = (cat: string) =>
@@ -226,7 +226,7 @@ export default function Sidebar({
 
       <aside
         style={asideStyle}
-        className="fixed bottom-0 top-0 z-100 flex flex-col border-r border-(--border) bg-(--sidebar-bg)"
+        className="fixed bottom-0 top-0 z-100 flex flex-col overscroll-contain [@media(max-height:500px)]:overflow-y-auto border-r border-(--border) bg-(--sidebar-bg)"
       >
         {/* ── Brand ─────────────────────────────────────────────────────── */}
         <div
@@ -288,7 +288,7 @@ export default function Sidebar({
               closeIfMobile();
             }}
             trailing={
-              <span className="rounded-full bg-(--chip-bg) px-1.5 py-0.5 text-[10px] font-semibold text-(--text-muted)">
+              <span className="rounded-full bg-(--chip-bg) px-1.5 py-0.5 text-[11px] font-semibold text-(--text-muted)">
                 {bookmarks.length}
               </span>
             }
@@ -314,7 +314,7 @@ export default function Sidebar({
         <div className={`h-px shrink-0 bg-(--border) ${isExpanded ? "mx-3" : "mx-2"}`} />
 
         {/* ── Scrolling filters: topics, then tags ──────────────────────── */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-3">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible px-2 py-3">
           {isExpanded && <SectionLabel>Topics</SectionLabel>}
 
           <div className="flex shrink-0 flex-col gap-0.5">
@@ -346,7 +346,7 @@ export default function Sidebar({
                     <>
                       <span className="flex-1 truncate">{cat}</span>
                       <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                        className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${
                           active ? "bg-(--accent)/18 text-(--accent)" : "bg-(--chip-bg) text-(--text-muted)"
                         }`}
                       >
@@ -368,7 +368,7 @@ export default function Sidebar({
                 {selectedTag && (
                   <button
                     onClick={() => setSelectedTag(null)}
-                    className="focus-ring rounded-md px-1 text-[10px] font-semibold text-(--text-muted) outline-none hover:text-(--accent)"
+                    className="focus-ring rounded-md px-1 text-[11px] font-semibold text-(--text-muted) outline-none hover:text-(--accent)"
                   >
                     Clear
                   </button>
@@ -387,7 +387,7 @@ export default function Sidebar({
                       }}
                       aria-pressed={active}
                       title={`${tag} · ${count} item${count === 1 ? "" : "s"}`}
-                      className={`focus-ring inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] outline-none transition-colors duration-150 ${
+                      className={`focus-ring inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 pointer-coarse:px-3 pointer-coarse:py-1.5 text-[12px] outline-none transition-colors duration-150 ${
                         active
                           ? "border-(--accent) bg-(--accent) font-semibold text-(--on-accent)"
                           : "border-(--border) bg-(--chip-bg) font-medium text-(--text-secondary) hover:border-(--border-strong) hover:text-(--text)"
@@ -402,7 +402,7 @@ export default function Sidebar({
                 {hiddenTagCount > 0 && (
                   <button
                     onClick={() => setShowAllTags(true)}
-                    className="focus-ring inline-flex cursor-pointer items-center rounded-full border border-dashed border-(--border-strong) px-2 py-0.5 text-[11px] font-medium text-(--text-muted) outline-none hover:text-(--text)"
+                    className="focus-ring inline-flex cursor-pointer items-center rounded-full border border-dashed border-(--border-strong) px-2 py-0.5 pointer-coarse:px-3 pointer-coarse:py-1.5 text-[12px] font-medium text-(--text-muted) outline-none hover:text-(--text)"
                   >
                     +{hiddenTagCount} more
                   </button>
@@ -410,7 +410,7 @@ export default function Sidebar({
                 {showAllTags && rankedTags.length > TAGS_COLLAPSED_LIMIT && (
                   <button
                     onClick={() => setShowAllTags(false)}
-                    className="focus-ring inline-flex cursor-pointer items-center rounded-full px-2 py-0.5 text-[11px] font-medium text-(--text-muted) outline-none hover:text-(--text)"
+                    className="focus-ring inline-flex cursor-pointer items-center rounded-full px-2 py-0.5 pointer-coarse:py-1.5 text-[12px] font-medium text-(--text-muted) outline-none hover:text-(--text)"
                   >
                     Show less
                   </button>
@@ -471,7 +471,7 @@ function AccountRow() {
       <div className="min-w-0 flex-1 leading-tight">
         <div className="truncate text-[12px] font-semibold text-(--text)">{name}</div>
         {secondary && secondary !== name && (
-          <div className="truncate text-[10px] text-(--text-muted)">{secondary}</div>
+          <div className="truncate text-[11px] text-(--text-muted)">{secondary}</div>
         )}
       </div>
     </div>

@@ -22,7 +22,7 @@ export default function IconButton({
 }: IconButtonProps) {
   return (
     <button
-      className={`focus-ring inline-flex cursor-pointer items-center justify-center rounded-full p-1.5 outline-none transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${variantClasses[variant]} ${className}`}
+      className={`focus-ring inline-flex cursor-pointer items-center justify-center rounded-full p-1.5 pointer-coarse:min-h-10 pointer-coarse:min-w-10 outline-none transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${variantClasses[variant]} ${className}`}
       {...rest}
     >
       {children}

@@ -16,7 +16,7 @@ export default function StatsStrip({ stats }: StatsStripProps) {
 
   return (
     <div
-      className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-(--text-muted)"
+      className="flex items-center gap-1.5 text-[12px] font-medium tracking-wide text-(--text-muted)"
       style={{ animation: "fadeIn var(--transition-smooth) both" }}
     >
       <span>{totalText}</span>

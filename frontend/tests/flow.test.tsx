@@ -61,7 +61,13 @@ class FakeUpload {
   }
 }
 
+const setScreen = (width: number, height: number) => {
+  Object.assign(window, { innerWidth: width, innerHeight: height });
+  fireEvent(window, new Event("resize"));
+};
+
 beforeEach(() => {
+  setScreen(1366, 768);
   auth.userId = "alice";
   library = [item(1, "React docs", { tags: ["react"] }), item(2, "Postgres guide", { tags: ["sql"] })];
   calls = [];
@@ -248,6 +254,40 @@ test("a citation opens its item even when it isn't in the list", async () => {
   await userEvent.type(screen.getByPlaceholderText(/ask anything/i), "Where is it?{Enter}");
   await userEvent.click(await screen.findByRole("button", { name: "1" }));
   expect(panel("Archived paper")).toBeTruthy();
+});
+
+// ── Panels and screen sizes ──────────────────────────────────────────────────
+
+test("Esc closes one layer at a time, and only leaves the field while typing", async () => {
+  await open();
+  await userEvent.click(card("React docs")!);
+  const details = panel("React docs")!.closest(".fixed") as HTMLElement;
+
+  await userEvent.click(within(details).getByRole("button", { name: "Edit" }));
+  await userEvent.keyboard("{Escape}");
+  expect(panel("Edit item")).toBeNull();
+  expect(panel("React docs")).toBeTruthy();
+
+  await userEvent.click(searchBox());
+  await userEvent.keyboard("{Escape}");
+  expect(document.activeElement).not.toBe(searchBox());
+  expect(panel("React docs")).toBeTruthy();
+
+  await userEvent.keyboard("{Escape}");
+  expect(panel("React docs")).toBeNull();
+});
+
+test.each([
+  ["a phone", 390, 844, true],
+  ["a phone turned sideways", 844, 390, true],
+  ["a tablet", 820, 1180, false],
+  ["a laptop", 1366, 768, false],
+])("%s gets the right navigation", async (_, width, height, hasDrawer) => {
+  setScreen(width, height);
+  await open();
+  expect(screen.queryByRole("button", { name: "Open menu" }) !== null).toBe(hasDrawer);
+  // The closed drawer must be out of reach, not just out of sight
+  expect(screen.queryByRole("button", { name: "Save a link" }) === null).toBe(hasDrawer);
 });
 
 // ── Uploads ──────────────────────────────────────────────────────────────────

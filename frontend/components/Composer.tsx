@@ -101,7 +101,10 @@ export default function Composer({
       if (!addMenuRef.current?.contains(e.target as Node)) setIsAddMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsAddMenuOpen(false);
+      if (e.key !== "Escape") return;
+      // Only the menu closes, not the panel behind it
+      e.stopPropagation();
+      setIsAddMenuOpen(false);
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKey);
@@ -157,7 +160,7 @@ export default function Composer({
 
   const subline = isAsk
     ? "Answers are grounded in your own documents, with citations back to the source."
-    : "Search by meaning, not just keywords — or drop in a document to add it.";
+    : `Search by meaning, not just keywords — or ${isMobile ? "tap + to add a document" : "drop in a document to add it"}.`;
 
   const visibleTags = rankedTags.slice(0, TAG_CHIP_LIMIT);
 
@@ -278,8 +281,8 @@ export default function Composer({
                 </svg>
                 Save a link
               </button>
-              <div className="border-t border-(--border) px-3.5 pb-1.5 pt-2 text-[10px] leading-snug text-(--text-muted)">
-                PDF, TXT, Markdown, or Word — or just drop a file anywhere on the page.
+              <div className="border-t border-(--border) px-3.5 pb-1.5 pt-2 text-[11px] leading-snug text-(--text-muted)">
+                PDF, TXT, Markdown, or Word{isMobile ? "" : " — or just drop a file anywhere on the page"}.
               </div>
             </div>
           )}
@@ -305,7 +308,12 @@ export default function Composer({
           value={value}
           onChange={e => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={isAsk ? "Ask anything about your documents…" : "Search your vault by meaning…"}
+          placeholder={
+            // Short enough to stay on one line on a phone
+            isMobile
+              ? isAsk ? "Ask your documents…" : "Search by meaning…"
+              : isAsk ? "Ask anything about your documents…" : "Search your vault by meaning…"
+          }
           className="max-h-50 flex-1 resize-none self-center border-none bg-transparent py-1.5 text-[15px] leading-6 text-(--text) outline-none placeholder:text-(--text-muted)"
         />
 
@@ -351,7 +359,7 @@ export default function Composer({
             {!isMobile && !searchQuery && (
               <span
                 aria-hidden="true"
-                className="select-none rounded border border-(--border-strong) bg-(--bg) px-1.5 py-0.5 text-[10px] font-medium text-(--text-muted)"
+                className="select-none pointer-coarse:hidden rounded border border-(--border-strong) bg-(--bg) px-1.5 py-0.5 text-[11px] font-medium text-(--text-muted)"
               >
                 /
               </span>
@@ -361,7 +369,7 @@ export default function Composer({
       </div>
 
       {isDocked && (
-        <p className="mt-2 text-center text-[11px] text-(--text-muted)">
+        <p className="mt-2 pointer-coarse:hidden text-center text-[12px] text-(--text-muted)">
           Enter to send · Shift+Enter for a new line
         </p>
       )}
@@ -378,7 +386,7 @@ export default function Composer({
                 onClick={() => handleTagClick(tag)}
                 aria-pressed={isAsk ? undefined : active}
                 title={isAsk ? `Ask about ${tag}` : `Filter by ${tag} · ${count} item${count === 1 ? "" : "s"}`}
-                className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] outline-none transition-colors duration-150 ${
+                className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 pointer-coarse:py-2 text-[12px] outline-none transition-colors duration-150 ${
                   active
                     ? "border-(--accent) bg-(--accent) font-semibold text-(--on-accent)"
                     : "border-(--border) bg-(--surface) font-medium text-(--text-secondary) hover:border-(--border-strong) hover:text-(--text)"

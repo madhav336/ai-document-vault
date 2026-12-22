@@ -31,8 +31,8 @@ const ACCEPT_UPLOAD = ".pdf,.txt,.md,.markdown,.docx";
 
 const inputClass =
   "focus-ring w-full rounded-xl border border-(--border) bg-(--input-bg) px-3.5 py-2.5 text-sm text-(--text) outline-none transition-colors duration-200 font-[inherit] placeholder:text-(--text-muted) focus:border-(--accent)";
-const labelClass = "mb-1.5 block text-[10px] font-bold tracking-[0.08em] text-(--text-muted)";
-const hintClass = "mb-0 mt-1 text-[11px] text-(--text-muted)";
+const labelClass = "mb-1.5 block text-[11px] font-bold tracking-[0.08em] text-(--text-muted)";
+const hintClass = "mb-0 mt-1 text-[12px] text-(--text-muted)";
 
 export default function AddEditDialog({
   isOpen,
@@ -84,7 +84,7 @@ export default function AddEditDialog({
       <Card
         raised
         onClick={e => e.stopPropagation()}
-        className="w-full max-w-115 rounded-[20px] p-7"
+        className="max-h-full w-full max-w-115 overflow-y-auto overscroll-contain rounded-[20px] p-5 sm:p-7"
         style={{ animation: "dialogSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both" }}
       >
         {/* Dialog header */}
