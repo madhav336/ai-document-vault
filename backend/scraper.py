@@ -2,6 +2,7 @@ import logging
 import socket
 import ipaddress
 import asyncio
+from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 import httpx
@@ -17,19 +18,22 @@ BROWSER_HEADERS = {
     "Upgrade-Insecure-Requests": "1",
 }
 
-async def is_safe_url(url: str) -> bool:
+MAX_REDIRECTS = 5
+
+
+async def resolve_public_ip(url: str) -> str | None:
     """
-    Validates a URL to prevent SSRF (Server-Side Request Forgery).
-    Ensures the URL resolves only to public, non-reserved IP addresses.
-    Runs blocking DNS queries in a background thread executor.
+    Resolves a URL's host to prevent SSRF (Server-Side Request Forgery).
+    Returns an address to connect to, or None unless every address the host
+    resolves to is public. Runs blocking DNS queries in a background thread executor.
     """
     try:
         parsed = urlparse(url)
         if not parsed.scheme or parsed.scheme.lower() not in ["http", "https"]:
-            return False
+            return None
         hostname = parsed.hostname
         if not hostname:
-            return False
+            return None
         
         # Run blocking socket lookup in default thread executor
         loop = asyncio.get_running_loop()
@@ -38,15 +42,45 @@ async def is_safe_url(url: str) -> bool:
             lambda: socket.getaddrinfo(hostname, None)
         )
         
-        for family, socktype, proto, canonname, sockaddr in addr_info:
-            ip_str = sockaddr[0]
-            ip = ipaddress.ip_address(ip_str)
-            # Block private, loopback, link-local, unspecified, and reserved IPs
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified:
-                return False
-        return True
+        ips = [ipaddress.ip_address(sockaddr[0]) for *_, sockaddr in addr_info]
+        # is_global excludes private, loopback, link-local, shared and reserved ranges
+        if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
+            return None
+        # Prefer IPv4: many hosts have no IPv6 route out
+        return str(min(ips, key=lambda ip: ip.version))
     except Exception:
-        return False
+        return None
+
+
+@asynccontextmanager
+async def open_public_url(client: httpx.AsyncClient, url: str):
+    """
+    Streams a GET response, following redirects by hand so that every hop is
+    checked. Connects to the exact address that was checked, so the host can't
+    switch to an internal one between the check and the request (DNS rebinding).
+    Yields None if a hop is unsafe or there are too many redirects.
+    """
+    for _ in range(MAX_REDIRECTS + 1):
+        ip = await resolve_public_ip(url)
+        if ip is None:
+            logger.warning(f"Blocked unsafe/private scraping request: {url}")
+            break
+        target = httpx.URL(url)
+        request = client.build_request(
+            "GET",
+            target.copy_with(host=ip),
+            headers={**BROWSER_HEADERS, "Host": target.netloc.decode("ascii")},
+            extensions={"sni_hostname": target.raw_host.decode("ascii")},
+        )
+        resp = await client.send(request, stream=True)
+        try:
+            if not resp.has_redirect_location:
+                yield resp
+                return
+            url = str(target.join(resp.headers["Location"]))
+        finally:
+            await resp.aclose()
+    yield None
 
 async def scrape_url(url: str) -> dict:
     """
@@ -56,16 +90,11 @@ async def scrape_url(url: str) -> dict:
     """
     result = {"title": "", "text": "", "description": ""}
     
-    # SSRF Prevention Check
-    if not await is_safe_url(url):
-        logger.warning(f"Blocked unsafe/private scraping request: {url}")
-        return result
-
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             # Stream the request chunk-by-chunk to prevent OOM from compression/gzip bombs
-            async with client.stream("GET", url, headers=BROWSER_HEADERS, timeout=10, follow_redirects=True) as resp:
-                if not resp.is_success:
+            async with open_public_url(client, url) as resp:
+                if resp is None or not resp.is_success:
                     return result
                 
                 content_type = resp.headers.get("Content-Type", "").lower()

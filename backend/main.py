@@ -160,6 +160,12 @@ class BookmarkSchema(BaseModel):
             raise ValueError("Invalid URL scheme or format. Must be http or https.")
         return v
 
+
+class BookmarkUpdate(BookmarkSchema):
+    # Uploaded documents have no URL. The route still requires one for links.
+    url: str | None = None
+
+
 # Pydantic model used as the structured output schema for Gemini
 class BookmarkAI(BaseModel):
     summary: str
@@ -366,14 +372,24 @@ def check_and_consume_ai_quota(db: Session, user_id: str) -> bool:
     return True
 
 
+# Categories that are safe to copy between users. Anything else may be a name
+# somebody made up for their own vault.
+SHAREABLE_CATEGORIES = {
+    "Tech", "Cooking", "Finance", "Design", "Lifestyle",
+    "News", "Education", "Productivity", "Other",
+}
+
+
 def find_reusable_enrichment(db: Session, item: Bookmark) -> Bookmark | None:
-    """Find any user's already-completed enrichment for the same source so a
-    re-added item costs zero Gemini calls. URLs match on url; uploaded files
-    match on content_hash."""
+    """Find an already-completed enrichment for the same source so a re-added
+    item costs zero Gemini calls. URLs match on url; uploaded files match on
+    content_hash. Another user's item only qualifies if its AI output was stored
+    separately from their edits (ai_tags); the user's own items always do."""
     query = db.query(Bookmark).filter(
         Bookmark.id != item.id,
         Bookmark.status == BookmarkStatus.COMPLETED,
         Bookmark.embedding.is_not(None),
+        or_(Bookmark.user_id == item.user_id, Bookmark.ai_tags.is_not(None)),
     )
     if item.source_type == SourceType.URL and item.url:
         query = query.filter(Bookmark.url == item.url)
@@ -381,7 +397,25 @@ def find_reusable_enrichment(db: Session, item: Bookmark) -> Bookmark | None:
         query = query.filter(Bookmark.content_hash == item.content_hash)
     else:
         return None
-    return query.order_by(Bookmark.created_at.desc()).first()
+    return query.order_by(
+        (Bookmark.user_id == item.user_id).desc(), Bookmark.created_at.desc()
+    ).first()
+
+
+def _mark_enrichment_failed(item: Bookmark, reason: str, had_result: bool,
+                            user_category: str | None, user_tags: List[str] | None):
+    """Record why enrichment failed. An item that was already enriched keeps its
+    earlier result and stays usable; the reason is shown alongside it."""
+    item.error_reason = reason
+    if had_result:
+        item.status = BookmarkStatus.COMPLETED
+        return
+    item.status = BookmarkStatus.FAILED
+    item.summary = None  # drop the "AI is analyzing..." placeholder
+    if not item.category:
+        item.category = user_category or "Other"
+    if item.tags is None:
+        item.tags = user_tags or []
 
 
 async def embed_texts(texts: List[str]) -> List[list | None]:
@@ -462,13 +496,17 @@ async def enrich_item_task(
     bookmark_id: int,
     user_category: str | None = None,
     user_tags: List[str] | None = None,
-    stagger_index: int = 0
+    stagger_index: int = 0,
+    force: bool = False,
 ):
     """
     Background worker: extract text (URL scrape or file parse), generate AI
     metadata + a summary embedding, and index the content as chunks for RAG.
     Uses an isolated DB session. stagger_index spreads concurrent bulk jobs.
+    force re-runs the AI on an item that already has a result, skipping dedupe.
     """
+    # An empty tag list means the user left the field blank, so the AI fills it.
+    user_tags = user_tags or None
     if stagger_index > 0:
         await asyncio.sleep(stagger_index * 0.5)
     db = SessionLocal()
@@ -478,14 +516,22 @@ async def enrich_item_task(
             return
 
         # 0. Reuse an existing identical-source enrichment — zero Gemini calls.
-        reusable = find_reusable_enrichment(db, item)
+        reusable = None if force else find_reusable_enrichment(db, item)
         if reusable:
+            if reusable.user_id == item.user_id:
+                title, category, tags = reusable.title, reusable.category, reusable.tags
+            else:
+                # Never copy what another person may have typed.
+                title = item.file_name
+                category = reusable.category if reusable.category in SHAREABLE_CATEGORIES else "Other"
+                tags = reusable.ai_tags
             if not item.title:
-                item.title = reusable.title
+                item.title = title
             item.summary = reusable.summary
             item.key_insight = reusable.key_insight
-            item.category = user_category or reusable.category
-            item.tags = user_tags if user_tags is not None else reusable.tags
+            item.category = user_category or category
+            item.tags = user_tags if user_tags is not None else tags
+            item.ai_tags = reusable.ai_tags
             item.embedding = reusable.embedding
             # Carry over derived metadata too, so a deduped document isn't missing
             # the page count the UI shows next to its type.
@@ -507,12 +553,10 @@ async def enrich_item_task(
         # 0b. Per-user daily Gemini cap (one unit per enrichment; MAX_CHUNKS_PER_DOC
         # bounds the calls within a single large document).
         if not check_and_consume_ai_quota(db, item.user_id):
-            item.status = BookmarkStatus.FAILED
-            item.error_reason = "Daily AI usage limit reached. Retry this item tomorrow."
-            if not item.category:
-                item.category = user_category or "Other"
-            if item.tags is None:
-                item.tags = user_tags or []
+            _mark_enrichment_failed(
+                item, "Daily AI usage limit reached. Retry this item tomorrow.",
+                force, user_category, user_tags,
+            )
             db.commit()
             return
 
@@ -539,12 +583,7 @@ async def enrich_item_task(
                     None, extract_file, item.source_type, file_bytes, item.file_name or "file"
                 )
         except ExtractionError as ee:
-            item.status = BookmarkStatus.FAILED
-            item.error_reason = ee.reason
-            if not item.category:
-                item.category = user_category or "Other"
-            if item.tags is None:
-                item.tags = user_tags or []
+            _mark_enrichment_failed(item, ee.reason, force, user_category, user_tags)
             db.commit()
             return
 
@@ -562,6 +601,10 @@ async def enrich_item_task(
         item.key_insight = ai.get("key_insight")
         item.category = user_category or ai["category"]
         item.tags = user_tags if user_tags is not None else ai["tags"]
+        # With no page text the AI only had the user's own title to go on, so that
+        # result is not reusable by anyone else.
+        item.ai_tags = ai["tags"] if body_text else None
+        item.error_reason = None
 
         # 3. Item-level summary embedding (powers card search + related).
         tags_str = f"\nTags: {', '.join(item.tags)}" if item.tags else ""
@@ -597,14 +640,10 @@ async def enrich_item_task(
         try:
             item = db.query(Bookmark).filter(Bookmark.id == bookmark_id).first()
             if item:
-                item.status = BookmarkStatus.FAILED
-                item.error_reason = item.error_reason or "Processing failed. You can retry from the item."
-                if not item.summary:
-                    item.summary = "Processing failed."
-                if not item.category:
-                    item.category = user_category or "Other"
-                if item.tags is None:
-                    item.tags = user_tags or []
+                _mark_enrichment_failed(
+                    item, "Processing failed. You can retry from the item.",
+                    force, user_category, user_tags,
+                )
                 db.commit()
         except Exception:
             pass
@@ -877,7 +916,7 @@ def delete_bookmark(bookmark_id: int, db: Session = Depends(get_db), user_id: st
 def update_bookmark(
     request: Request,
     bookmark_id: int,
-    updated: BookmarkSchema,
+    updated: BookmarkUpdate,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user_id: str = Depends(get_current_user)
@@ -887,10 +926,16 @@ def update_bookmark(
         raise HTTPException(status_code=404, detail="Bookmark not found")
 
     user_category = updated.category.strip() if updated.category and updated.category.strip() else None
-    
+
+    # A document's source is its file, so any URL sent with it is ignored.
+    is_link = bookmark.source_type == SourceType.URL
+    if is_link and not updated.url:
+        raise HTTPException(status_code=400, detail="A link needs a URL.")
+    new_url = updated.url if is_link else None
+
     # Check if we should re-scrape and re-summarize
     needs_enrichment = (
-        bookmark.url != updated.url or 
+        bookmark.url != new_url or 
         not bookmark.summary or 
         bookmark.summary == "Summary unavailable." or
         bookmark.summary == "AI is analyzing..." or
@@ -898,7 +943,7 @@ def update_bookmark(
     )
 
     bookmark.title = updated.title
-    bookmark.url = updated.url
+    bookmark.url = new_url
     bookmark.tags = updated.tags
 
     if needs_enrichment:
@@ -925,6 +970,41 @@ def update_bookmark(
             raise HTTPException(status_code=500, detail="Database transaction failed.")
 
     return {"message": "Bookmark updated", "data": bookmark}
+
+
+@app.post("/bookmarks/{bookmark_id}/reanalyze", response_model=BookmarkMessageResponse)
+@limiter.limit("5/minute")
+def reanalyze_bookmark(
+    request: Request,
+    bookmark_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(get_current_user)
+):
+    """Re-run enrichment on an item: a retry if it failed, a fresh AI pass if it
+    already has a result. Works for links and documents. Keeps the user's category
+    and tags."""
+    bookmark = db.query(Bookmark).filter(Bookmark.id == bookmark_id, Bookmark.user_id == user_id).first()
+    if not bookmark:
+        raise HTTPException(status_code=404, detail="Bookmark not found")
+
+    had_result = bookmark.status == BookmarkStatus.COMPLETED
+    # "Other" is the placeholder on items that never finished, so let the AI pick.
+    category = bookmark.category if bookmark.category != "Other" else None
+    tags = bookmark.tags
+
+    bookmark.status = BookmarkStatus.PROCESSING
+    bookmark.error_reason = None
+    try:
+        db.commit()
+        db.refresh(bookmark)
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Database transaction failure in reanalyze_bookmark: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Database transaction failed.")
+
+    background_tasks.add_task(enrich_item_task, bookmark.id, category, tags, force=had_result)
+    return {"message": "Re-analyzing", "data": bookmark}
 
 
 @app.patch("/bookmarks/{bookmark_id}/archive", response_model=BookmarkResponse)

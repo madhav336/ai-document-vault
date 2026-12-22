@@ -48,6 +48,7 @@ export default function DetailPanel({
 
   const isReanalyzing = reanalyzingId === bookmark.id;
   const isProcessing = bookmark.status === "processing";
+  const isFailed = bookmark.status === "failed";
   const categoryColor = getCategoryColor(bookmark.category);
 
   const getDomain = (urlStr: string | null) => {
@@ -143,7 +144,7 @@ export default function DetailPanel({
             ) : (
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-(--text-muted)">
                 <span>
-                  {[bookmark.source_type?.toUpperCase(), bookmark.page_count ? `${bookmark.page_count} pages` : null]
+                  {[bookmark.source_type?.toUpperCase(), bookmark.page_count ? `${bookmark.page_count} ${bookmark.page_count === 1 ? "page" : "pages"}` : null]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -165,9 +166,13 @@ export default function DetailPanel({
           </div>
         </div>
 
-        {/* Failure reason */}
-        {bookmark.status === "failed" && bookmark.error_reason && (
-          <div className="mb-4 rounded-lg border border-(--danger)/30 bg-(--danger-bg) px-3 py-2 text-xs text-(--danger)">
+        {/* Why it failed, or a caveat on an item that is still usable */}
+        {!isProcessing && bookmark.error_reason && (
+          <div className={`mb-4 rounded-lg border px-3 py-2 text-xs ${
+            isFailed
+              ? "border-(--danger)/30 bg-(--danger-bg) text-(--danger)"
+              : "border-(--warning)/30 bg-(--warning-bg) text-(--warning)"
+          }`}>
             {bookmark.error_reason}
           </div>
         )}
@@ -228,7 +233,7 @@ export default function DetailPanel({
         </div>
 
         {/* On-demand Reanalyze Button */}
-        {!bookmark.key_insight && !isProcessing && (
+        {(isFailed || !bookmark.key_insight) && !isProcessing && (
           <button
             onClick={() => onReanalyze(bookmark.id)}
             disabled={isReanalyzing}
@@ -246,7 +251,7 @@ export default function DetailPanel({
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
                   <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
                 </svg>
-                Re-analyze to generate key insight
+                {isFailed ? "Retry" : "Re-analyze to generate key insight"}
               </>
             )}
           </button>
