@@ -16,7 +16,7 @@ interface ChatMessagesProps {
   messages: ChatMessage[];
   isLoading: boolean;
   /** Opens a cited item in the detail panel. */
-  onSelectSource: (id: number) => void;
+  onSelectSource: (source: ChatSource) => void;
 }
 
 /**
@@ -89,7 +89,7 @@ function AssistantMessage({
 }: {
   content: string;
   sources?: ChatSource[];
-  onSelectSource: (id: number) => void;
+  onSelectSource: (source: ChatSource) => void;
 }) {
   // Only surface the sources the model actually cited, not everything retrieval
   // happened to return.
@@ -120,7 +120,7 @@ function AssistantMessage({
                 <button
                   key={src.id}
                   type="button"
-                  onClick={() => onSelectSource(src.id)}
+                  onClick={() => onSelectSource(src)}
                   title={pageLabel ? `${label} — ${pageLabel}` : label}
                   className="focus-ring inline-flex max-w-60 cursor-pointer items-center gap-1.5 rounded-lg border border-(--border) bg-(--surface) px-2 py-1 text-[11px] text-(--text-secondary) outline-none transition-colors duration-150 hover:border-(--accent)/40 hover:text-(--text)"
                 >
@@ -145,7 +145,7 @@ function AssistantMessage({
 function renderFormattedText(
   text: string,
   sources: ChatSource[] | undefined,
-  onSelectSource: (id: number) => void
+  onSelectSource: (source: ChatSource) => void
 ) {
   if (!text) return null;
 
@@ -183,7 +183,7 @@ function renderFormattedText(
             <button
               key={tIdx}
               type="button"
-              onClick={() => onSelectSource(source.id)}
+              onClick={() => onSelectSource(source)}
               title={srcPages ? `${srcLabel} — ${srcPages}` : srcLabel}
               className="focus-ring mx-0.5 inline-flex cursor-pointer items-center rounded border-none bg-(--accent)/20 px-[5px] align-super text-[10px] font-bold text-(--accent) outline-none hover:bg-(--accent)/35"
             >

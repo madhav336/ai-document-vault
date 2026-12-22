@@ -70,7 +70,7 @@ export default function BookmarkCard({
     <div
       onClick={onClick}
       className="group relative flex cursor-pointer flex-col gap-4 overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-6 shadow-(--shadow-sm) transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-(--accent)/30 hover:shadow-(--shadow-glow)"
-      style={{ animation: "fadeUp var(--transition-smooth) both", animationDelay: `${index * 30}ms` }}
+      style={{ animation: "fadeUp var(--transition-smooth) both", animationDelay: `${Math.min(index, 8) * 30}ms` }}
     >
       {/* Top Row: Favicon, Title, Category, Duration */}
       <div className="flex items-start justify-between gap-3">

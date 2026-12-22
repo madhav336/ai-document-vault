@@ -2,12 +2,16 @@
 
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { Show, useAuth, useUser } from "@clerk/nextjs";
+import { API_BASE } from "./config";
 import { Bookmark, ChatMessage, VaultStats } from "./types";
+import { useUploads } from "./useUploads";
+import { useVault } from "./useVault";
 
 // Import modular components
 import MobileBar, { MOBILE_BAR_HEIGHT } from "../components/MobileBar";
 import Sidebar, { SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED } from "../components/Sidebar";
 import StatsStrip from "../components/StatsStrip";
+import UploadList from "../components/UploadList";
 import DetailPanel from "../components/DetailPanel";
 import SettingsDrawer from "../components/SettingsDrawer";
 import Composer, { ComposerMode, RankedTag, SEARCH_INPUT_ID } from "../components/Composer";
@@ -18,11 +22,7 @@ import LandingPage from "../components/LandingPage";
 import Button from "../components/ui/Button";
 import { useTheme } from "../components/ThemeProvider";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 const SIDEBAR_COLLAPSED_KEY = "vault_sidebar_collapsed";
-// How long to keep polling an item stuck in "processing" before assuming the
-// background job died (e.g. the host slept mid-enrichment) and standing down.
-const POLL_GIVE_UP_MS = 180_000;
 
 // Category colors are drawn as foreground (icon strokes, chip text) on the page
 // surface, so each needs a darker variant for the light theme and a lighter one
@@ -83,19 +83,32 @@ function timeAgo(dateStr: string): string {
 }
 
 export default function Home() {
+  const { userId } = useAuth();
+  // The key starts everything afresh when the account changes, so one user's
+  // items and chat can never show up for the next.
+  return <Vault key={userId ?? "signed-out"} />;
+}
+
+function Vault() {
+  // --- Items ---
+  const {
+    library, items, hasResults, isLoading, isSearching, failed,
+    searchQuery, setSearchQuery, showArchived, setShowArchived,
+    openedItem, openItem, addItem, patchItem, removeItem, replaceItem, refresh,
+  } = useVault();
+  const { uploads, uploadFiles, dismissUpload } = useUploads(addItem);
+  const openedId = openedItem?.id ?? null;
+
   // --- Global App State ---
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [vaultStats, setVaultStats] = useState<VaultStats | null>(null);
-  const [selectedBookmarkId, setSelectedBookmarkId] = useState<number | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [notice, setNotice] = useState("");
-  const [loadFailed, setLoadFailed] = useState(false);
 
   // --- Add/Edit Form State ---
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editing, setEditing] = useState<Bookmark | null>(null);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -104,11 +117,9 @@ export default function Home() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // --- Search & Filters State ---
-  const [searchQuery, setSearchQuery] = useState("");
+  // --- Filters State ---
   const [activeCategory, setActiveCategory] = useState("All");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [showArchived, setShowArchived] = useState(false);
 
   // --- RAG Chat State ---
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -124,14 +135,7 @@ export default function Home() {
   // --- Deletion State ---
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
 
-  // --- Enrichment polling ---
-  const [pollTick, setPollTick] = useState(0);
-  const pollStartedAtRef = useRef<{ key: string; startedAt: number } | null>(null);
-
-
-
   // --- UI Context / Mounted State ---
-  const [isBookmarksLoading, setIsBookmarksLoading] = useState(true);
   const [isMounted, setIsMounted] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false); // Mobile sidebar drawer state
@@ -186,50 +190,6 @@ export default function Home() {
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(nextVal));
   };
 
-  // --- API Call: Fetch Bookmarks ---
-  const fetchBookmarks = useCallback(async (archivedOverride?: boolean) => {
-    try {
-      setIsBookmarksLoading(true);
-      const targetArchived = archivedOverride !== undefined ? archivedOverride : showArchived;
-      const token = await getToken();
-      if (!token) return;
-      const res = await fetch(`${API_BASE}/bookmarks?archived=${targetArchived}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
-      if (!res.ok || !Array.isArray(data)) throw new Error();
-      setBookmarks(data);
-      setLoadFailed(false);
-    } catch {
-      setBookmarks([]);
-      setLoadFailed(true);
-    } finally {
-      setIsBookmarksLoading(false);
-    }
-  }, [getToken, showArchived]);
-
-  // --- API Call: Search Bookmarks ---
-  const searchBookmarks = useCallback(async (query: string) => {
-    if (!query.trim()) { fetchBookmarks(); return; }
-    try {
-      setIsBookmarksLoading(true);
-      const token = await getToken();
-      if (!token) return;
-      const res = await fetch(`${API_BASE}/search?q=${encodeURIComponent(query)}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
-      if (!res.ok || !Array.isArray(data)) throw new Error();
-      setBookmarks(data);
-      setLoadFailed(false);
-    } catch {
-      setBookmarks([]);
-      setLoadFailed(true);
-    } finally {
-      setIsBookmarksLoading(false);
-    }
-  }, [getToken, fetchBookmarks]);
-
   // --- API Call: Fetch Stats ---
   const fetchStats = useCallback(async () => {
     try {
@@ -246,126 +206,37 @@ export default function Home() {
     }
   }, [getToken]);
 
-  // Fetch related bookmarks for detail panel
+  // Fetch related items for the detail panel
   useEffect(() => {
+    let isCurrent = true;
     async function fetchRelated() {
-      if (selectedBookmarkId === null) {
-        setRelatedBookmarks([]);
-        return;
-      }
+      setRelatedBookmarks([]);
+      if (openedId === null) return;
       setIsRelatedLoading(true);
       try {
         const token = await getToken();
-        const res = await fetch(`${API_BASE}/bookmarks/${selectedBookmarkId}/related`, {
+        const res = await fetch(`${API_BASE}/bookmarks/${openedId}/related`, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        if (res.ok) {
-          const data = await res.json();
-          setRelatedBookmarks(data);
-        }
+        const data = res.ok ? await res.json() : [];
+        if (isCurrent) setRelatedBookmarks(data);
       } catch (err) {
         console.error("Failed to fetch related bookmarks:", err);
       } finally {
-        setIsRelatedLoading(false);
+        if (isCurrent) setIsRelatedLoading(false);
       }
     }
     Promise.resolve().then(() => fetchRelated());
-  }, [selectedBookmarkId, getToken]);
+    return () => { isCurrent = false; };
+  }, [openedId, getToken]);
 
-  // Fetch stats reactive to bookmark list modifications
+  // Refetch the stats only when something they count has changed
+  const statsKey = library.map(b => `${b.id}:${b.category}`).join();
   useEffect(() => {
-    if (isLoaded && user) {
+    if (isLoaded && user && !isLoading) {
       Promise.resolve().then(() => fetchStats());
     }
-  }, [isLoaded, user, bookmarks, fetchStats]);
-
-  useEffect(() => {
-    Promise.resolve().then(() => fetchBookmarks());
-  }, [showArchived, fetchBookmarks]);
-
-  // Debounce search input changes (300ms)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      searchBookmarks(searchQuery);
-    }, 300);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [searchQuery, searchBookmarks]);
-
-  // Poll only the specific bookmark(s) still enriching, and patch them in
-  // place — avoids refetching/re-rendering the whole list while a background
-  // enrichment (create, edit, or reanalyze) is in flight.
-  //
-  // pollTick exists because `processingIds` alone cannot re-arm this effect: if
-  // an item is *still* processing after a poll, the derived string is identical,
-  // the dependency compares equal, and polling would stop after a single attempt
-  // — leaving the card stuck on "analyzing" until a manual refresh.
-  const processingIds = bookmarks.filter(b => b.status === "processing").map(b => b.id).join(",");
-  useEffect(() => {
-    if (!processingIds) {
-      pollStartedAtRef.current = null;
-      return;
-    }
-
-    // Restart the clock whenever the set of in-flight items changes.
-    if (pollStartedAtRef.current?.key !== processingIds) {
-      pollStartedAtRef.current = { key: processingIds, startedAt: Date.now() };
-    }
-    const elapsed = Date.now() - pollStartedAtRef.current.startedAt;
-
-    // Stop chasing an item the server has evidently abandoned, rather than
-    // polling a dead job forever and burning the rate limit.
-    if (elapsed > POLL_GIVE_UP_MS) return;
-
-    // Back off as the wait grows: quick feedback for a short scrape, easier on
-    // the API for a long multi-page document.
-    const delay =
-      elapsed < 15_000 ? 1_500 : elapsed < 60_000 ? 3_000 : 6_000;
-
-    const ids = processingIds.split(",").map(Number);
-    const timer = setTimeout(async () => {
-      const token = await getToken();
-      if (!token) return;
-      const results = await Promise.all(
-        ids.map(async id => {
-          try {
-            const res = await fetch(`${API_BASE}/bookmarks/${id}`, {
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            if (!res.ok) return null;
-            return await res.json();
-          } catch {
-            return null;
-          }
-        })
-      );
-      setBookmarks(prev => {
-        const byId = new Map(results.filter(Boolean).map(b => [b.id, b]));
-        return prev.map(b => byId.get(b.id) ?? b);
-      });
-      // Re-arms the effect even when nothing about the item changed.
-      setPollTick(tick => tick + 1);
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [processingIds, pollTick, getToken]);
-
-  // Real-time tab synchronizer channel
-  useEffect(() => {
-    try {
-      const bc = new BroadcastChannel("bookmark_vault_sync");
-      bc.onmessage = (event) => {
-        if (event.data?.type === "BOOKMARK_ADDED") {
-          fetchBookmarks();
-        }
-      };
-      return () => bc.close();
-    } catch (err) {
-      console.error("Failed to initialize BroadcastChannel sync:", err);
-    }
-  }, [fetchBookmarks]);
+  }, [isLoaded, user, isLoading, statsKey, fetchStats]);
 
   // --- Bookmark Add Actions ---
   async function addBookmark() {
@@ -397,7 +268,7 @@ export default function Home() {
 
     setIsDialogOpen(false);
     setTitle(""); setUrl(""); setSelectedCategory(null); setDialogTags(""); setCustomCategory(""); setError("");
-    setBookmarks(prev => [optimisticBookmark, ...prev]);
+    addItem(optimisticBookmark);
 
     try {
       const token = await getToken();
@@ -418,22 +289,16 @@ export default function Home() {
       if (!res.ok) throw new Error();
       
       const resData = await res.json();
-      if (resData && resData.data) {
-        setBookmarks(prev => 
-          prev.map(b => b.id === optimisticId ? resData.data : b)
-        );
-      } else {
-        fetchBookmarks();
-      }
+      replaceItem(optimisticId, resData.data);
     } catch {
-      setBookmarks(prev => prev.filter(b => b.id !== optimisticId));
+      removeItem(optimisticId);
       setNotice("Failed to save bookmark.");
     }
   }
 
   // --- Bookmark Edit Actions ---
   async function updateBookmark() {
-    if (editingId === null) return;
+    if (!editing) return;
     if (!title.trim()) { setError("Please enter a title."); return; }
 
     // Uploaded documents have no URL to edit.
@@ -447,29 +312,26 @@ export default function Home() {
       try { new URL(normalizedUrl); } catch { setError("Please enter a valid URL (e.g. https://example.com)."); return; }
     }
 
-    const targetId = editingId;
+    const targetId = editing.id;
     const originalTitle = title;
     const originalUrl = normalizedUrl;
     const finalCategory = selectedCategory === "custom" ? customCategory.trim() : (selectedCategory || null);
     const tagsArray = dialogTags.split(",").map(t => t.trim().toLowerCase()).filter(Boolean);
-    const currentBookmark = bookmarks.find(b => b.id === targetId);
-    const urlChanged = currentBookmark ? currentBookmark.url !== originalUrl : true;
+    const urlChanged = editing.url !== originalUrl;
 
     setIsDialogOpen(false);
-    setEditingId(null);
+    setEditing(null);
     setTitle(""); setUrl(""); setSelectedCategory(null); setDialogTags(""); setCustomCategory(""); setError("");
 
-    setBookmarks(prev => 
-      prev.map(b => b.id === targetId ? {
-        ...b,
-        title: originalTitle,
-        url: originalUrl,
-        category: finalCategory || b.category,
-        tags: tagsArray,
-        status: urlChanged ? "processing" : b.status,
-        summary: urlChanged ? "AI is re-analyzing..." : b.summary
-      } : b)
-    );
+    patchItem(targetId, b => ({
+      ...b,
+      title: originalTitle,
+      url: originalUrl,
+      category: finalCategory || b.category,
+      tags: tagsArray,
+      status: urlChanged ? "processing" : b.status,
+      summary: urlChanged ? "AI is re-analyzing..." : b.summary
+    }));
 
     try {
       const token = await getToken();
@@ -490,21 +352,9 @@ export default function Home() {
       if (!res.ok) throw new Error();
       
       const resData = await res.json();
-      if (resData && resData.data) {
-        setBookmarks(prev => 
-          prev.map(b => b.id === targetId ? resData.data : b)
-        );
-        // Sync selected details panel if active
-        if (selectedBookmarkId === targetId) {
-          setSelectedBookmarkId(null);
-          // Small delay for panel slide out prior to state update
-          setTimeout(() => setSelectedBookmarkId(targetId), 200);
-        }
-      } else {
-        fetchBookmarks();
-      }
+      patchItem(targetId, () => resData.data);
     } catch {
-      fetchBookmarks();
+      refresh();
       setNotice("Failed to update bookmark.");
     }
   }
@@ -521,7 +371,7 @@ export default function Home() {
       if (!res.ok) throw new Error();
       // Comes back as "processing"; polling picks up the result.
       const { data } = await res.json();
-      setBookmarks(prev => prev.map(b => b.id === id ? data : b));
+      patchItem(id, () => data);
     } catch {
       setNotice("Couldn't re-analyze this item. Please try again in a minute.");
     } finally {
@@ -529,46 +379,32 @@ export default function Home() {
     }
   };
 
-  // --- Bookmark Delete ---
-  async function confirmDelete() {
-    if (deleteTargetId === null) return;
+  // Delete and archive take effect at once, and are undone if the server refuses.
+  async function removeWith(id: number, path: string, method: "DELETE" | "PATCH", failure: string) {
+    removeItem(id);
     try {
       const token = await getToken();
-      const res = await fetch(`${API_BASE}/bookmarks/${deleteTargetId}`, { 
-        method: "DELETE",
+      const res = await fetch(`${API_BASE}${path}`, {
+        method,
         headers: { "Authorization": `Bearer ${token}` }
       });
       if (!res.ok) throw new Error();
-      if (selectedBookmarkId === deleteTargetId) {
-        setSelectedBookmarkId(null);
-      }
-      setDeleteTargetId(null);
-      fetchBookmarks();
     } catch {
-      setDeleteTargetId(null);
-      setNotice("Delete failed.");
+      refresh();
+      setNotice(failure);
     }
   }
 
-  // --- Bookmark Archive ---
-  async function toggleArchive(bookmarkId: number) {
-    try {
-      const token = await getToken();
-      const res = await fetch(`${API_BASE}/bookmarks/${bookmarkId}/archive`, {
-        method: "PATCH",
-        headers: { "Authorization": `Bearer ${token}` }
-      });
-      if (res.ok) {
-        setBookmarks(prev => prev.filter(b => b.id !== bookmarkId));
-        if (selectedBookmarkId === bookmarkId) {
-          setSelectedBookmarkId(null);
-        }
-      } else {
-        setNotice("Failed to archive/unarchive bookmark.");
-      }
-    } catch {
-      setNotice("An error occurred.");
-    }
+  function confirmDelete() {
+    if (deleteTargetId === null) return;
+    setDeleteTargetId(null);
+    removeWith(deleteTargetId, `/bookmarks/${deleteTargetId}`, "DELETE",
+      "Couldn't delete that item, so it's still in your vault.");
+  }
+
+  function toggleArchive(id: number) {
+    removeWith(id, `/bookmarks/${id}/archive`, "PATCH",
+      showArchived ? "Couldn't unarchive that item." : "Couldn't archive that item.");
   }
 
   // --- RAG Chat Assistant ---
@@ -631,7 +467,7 @@ export default function Home() {
 
   const handleAskAboutThis = (targetTitle: string) => {
     setChatInput(`Tell me more about the resource: "${targetTitle}"`);
-    setSelectedBookmarkId(null);
+    openItem(null);
     enterAskMode();
   };
 
@@ -671,8 +507,9 @@ export default function Home() {
       }
 
       const resData = await res.json();
-      fetchBookmarks();
-      alert(resData.message);
+      refresh();
+      setIsSettingsOpen(false);
+      setNotice(resData.message);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to parse and import bookmark file.";
       setNotice(msg);
@@ -681,42 +518,7 @@ export default function Home() {
     }
   }
 
-  // --- Document upload (PDF / text / markdown / docx) ---
-  const uploadFiles = useCallback(async (files: File[]) => {
-    if (!files.length) return;
-    setNotice("");
-    const token = await getToken();
-    let failures = 0;
-    for (const file of files) {
-      try {
-        const formData = new FormData();
-        formData.append("file", file);
-        const res = await fetch(`${API_BASE}/documents/upload`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
-          body: formData,
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          failures++;
-          setNotice(errData.detail || `Couldn't upload ${file.name}.`);
-          continue;
-        }
-        const resData = await res.json();
-        if (resData.data) {
-          // Optimistic: show the new item immediately; per-item polling finishes it.
-          setBookmarks(prev => [resData.data, ...prev.filter(b => b.id !== resData.data.id)]);
-        }
-      } catch {
-        failures++;
-        setNotice(`Couldn't upload ${file.name}.`);
-      }
-    }
-    if (!failures && files.length > 1) {
-      setNotice(`Uploading ${files.length} documents…`);
-    }
-  }, [getToken]);
-
+  // --- Drag and drop ---
   const dragDepth = useRef(0);
   const handleDragEnter = (e: React.DragEvent) => {
     if (e.dataTransfer?.types?.includes("Files")) {
@@ -750,7 +552,7 @@ export default function Home() {
   function openEdit(bookmark: Bookmark) {
     setTitle(bookmark.title || bookmark.file_name || "");
     setUrl(bookmark.url ?? "");
-    setEditingId(bookmark.id);
+    setEditing(bookmark);
     setSelectedCategory(bookmark.category || null);
     setDialogTags(bookmark.tags ? bookmark.tags.join(", ") : "");
     setCustomCategory("");
@@ -760,7 +562,7 @@ export default function Home() {
 
   function closeDialog() {
     setIsDialogOpen(false);
-    setEditingId(null);
+    setEditing(null);
     setTitle(""); setUrl(""); setError("");
     setSelectedCategory(null); setDialogTags(""); setCustomCategory("");
   }
@@ -780,17 +582,15 @@ export default function Home() {
   }, [isDialogOpen, deleteTargetId]);
 
   // --- Data Selectors ---
-  const safeBookmarks = useMemo(() => Array.isArray(bookmarks) ? bookmarks : [], [bookmarks]);
-
   const categories = useMemo(() => {
-    return ["All", ...Array.from(new Set(safeBookmarks.map(b => b.category).filter(Boolean)))];
-  }, [safeBookmarks]);
+    return ["All", ...Array.from(new Set(library.map(b => b.category).filter(Boolean)))];
+  }, [library]);
 
   // Ranked by how much of the vault each tag actually covers, so the sidebar
   // and the composer chips agree on which tags matter and in what order.
   const rankedTags = useMemo<RankedTag[]>(() => {
     const counts = new Map<string, number>();
-    safeBookmarks.forEach(b => {
+    library.forEach(b => {
       if (Array.isArray(b.tags)) {
         b.tags.forEach(t => counts.set(t, (counts.get(t) || 0) + 1));
       }
@@ -798,31 +598,26 @@ export default function Home() {
     return Array.from(counts.entries())
       .map(([tag, count]) => ({ tag, count }))
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-  }, [safeBookmarks]);
+  }, [library]);
 
   const visible = useMemo(() => {
-    return safeBookmarks.filter(b => {
+    return items.filter(b => {
       const matchesCategory = (activeCategory === "All" || b.category === activeCategory || b.status === "processing");
       const matchesTag = (!selectedTag || (b.tags && b.tags.includes(selectedTag)));
       return matchesCategory && matchesTag;
     });
-  }, [safeBookmarks, activeCategory, selectedTag]);
-
-  const selectedBookmark = useMemo(() => {
-    if (selectedBookmarkId === null) return null;
-    return safeBookmarks.find(b => b.id === selectedBookmarkId) || null;
-  }, [safeBookmarks, selectedBookmarkId]);
+  }, [items, activeCategory, selectedTag]);
 
   // --- Dynamic Layout Calculations ---
-  const isEditingDocument = editingId !== null
-    && (safeBookmarks.find(b => b.id === editingId)?.source_type ?? "url") !== "url";
+  const isEditingDocument = (editing?.source_type ?? "url") !== "url";
   const isAskMode = composerMode === "ask";
+  const isBusy = isLoading || isSearching;
   // An empty Ask view keeps the hero composer and scrolls like the vault does;
   // once there is a transcript the column switches to a fixed-height chat
   // layout with the composer docked at the bottom.
   const isConversationView = isAskMode && (chatMessages.length > 0 || isChatLoading);
   const desktopSidebarWidth = isSidebarCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED;
-  const showDetailRightPanel = !isMobile && selectedBookmarkId !== null;
+  const showDetailRightPanel = !isMobile && openedItem !== null;
   const rightPanelPadding = showDetailRightPanel ? 420 : 0;
 
   // The sidebar's search affordance focuses the one input the page already owns
@@ -834,7 +629,7 @@ export default function Home() {
   }, []);
 
   const openAddDialog = useCallback(() => {
-    setEditingId(null);
+    setEditing(null);
     setTitle("");
     setUrl("");
     setError("");
@@ -890,7 +685,7 @@ export default function Home() {
               activeCategory={activeCategory}
               setActiveCategory={setActiveCategory}
               categories={categories}
-              bookmarks={safeBookmarks}
+              bookmarks={library}
               getCategoryColor={getCategoryColor}
               showArchived={showArchived}
               setShowArchived={setShowArchived}
@@ -960,11 +755,13 @@ export default function Home() {
                   onOpenAdd={openAddDialog}
                   onUploadFiles={uploadFiles}
                   isMobile={isMobile}
-                  itemCount={safeBookmarks.length}
+                  itemCount={library.length}
                 />
               )}
 
-              {/* Notice bar: upload progress and failed actions */}
+              <UploadList uploads={uploads} onDismiss={dismissUpload} />
+
+              {/* Notice bar: failed actions and import results */}
               {notice && (
                 <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-(--border) bg-(--surface) px-3.5 py-2 text-[13px] text-(--text-secondary)">
                   <span>{notice}</span>
@@ -984,7 +781,7 @@ export default function Home() {
                   <Conversation
                     messages={chatMessages}
                     isLoading={isChatLoading}
-                    onSelectSource={setSelectedBookmarkId}
+                    onSelectSource={openItem}
                     onBackToVault={() => setComposerMode("browse")}
                     onNewConversation={() => setChatMessages([])}
                     onUseSuggestion={prompt => {
@@ -993,7 +790,7 @@ export default function Home() {
                     }}
                     rankedTags={rankedTags}
                     categories={categories}
-                    itemCount={safeBookmarks.length}
+                    itemCount={library.length}
                   />
 
                   {isConversationView && (
@@ -1013,7 +810,7 @@ export default function Home() {
                       onOpenAdd={openAddDialog}
                       onUploadFiles={uploadFiles}
                       isMobile={isMobile}
-                      itemCount={safeBookmarks.length}
+                      itemCount={library.length}
                     />
                   )}
                 </>
@@ -1025,10 +822,10 @@ export default function Home() {
               <div style={{ marginBottom: "24px" }}>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
                   <h2 className="text-[20px] font-bold tracking-[-0.4px] text-(--text)">
-                    {showArchived
+                    {showArchived && !searchQuery.trim()
                       ? "Archive"
-                      : searchQuery
-                        ? `Results for "${searchQuery}"`
+                      : searchQuery.trim()
+                        ? `${hasResults && !isSearching ? "Results" : "Searching"} for "${searchQuery.trim()}"`
                         : activeCategory === "All"
                           ? "All items"
                           : activeCategory}
@@ -1059,7 +856,7 @@ export default function Home() {
               )}
 
               {/* Skeleton Loader Overlay */}
-              {!isAskMode && isBookmarksLoading && visible.length === 0 && (
+              {!isAskMode && isBusy && visible.length === 0 && (
                 <div style={{
                   display: "grid",
                   gridTemplateColumns: isMounted ? (isMobile ? "1fr" : "repeat(auto-fill, minmax(380px, 1fr))") : "repeat(auto-fill, minmax(380px, 1fr))",
@@ -1082,18 +879,18 @@ export default function Home() {
               )}
 
               {/* A failed request must never look like an empty vault */}
-              {!isAskMode && !isBookmarksLoading && loadFailed && (
+              {!isAskMode && !isBusy && failed && visible.length === 0 && (
                 <div role="alert" className="flex flex-col items-center gap-1.5 pt-20 text-center">
                   <p className="text-[15px] font-semibold text-(--text-secondary)">Couldn&rsquo;t load your items</p>
                   <p className="mb-3.5 text-[13px] text-(--text-muted)">
                     The server didn&rsquo;t respond properly. Nothing in your vault has been deleted.
                   </p>
-                  <Button onClick={() => searchBookmarks(searchQuery)}>Try again</Button>
+                  <Button onClick={refresh}>Try again</Button>
                 </div>
               )}
 
               {/* In-app empty states */}
-              {!isAskMode && !isBookmarksLoading && !loadFailed && visible.length === 0 && (
+              {!isAskMode && !isBusy && !failed && visible.length === 0 && (
                 <div style={{ textAlign: "center", paddingTop: "80px", color: "var(--text-muted)" }}>
                   <div style={{
                     width: "64px", height: "64px", background: "var(--surface)",
@@ -1124,7 +921,7 @@ export default function Home() {
                       </p>
                       <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
                         <Button
-                          onClick={() => { setEditingId(null); setTitle(""); setUrl(""); setError(""); setIsDialogOpen(true); }}
+                          onClick={() => { setEditing(null); setTitle(""); setUrl(""); setError(""); setIsDialogOpen(true); }}
                         >
                           Add your first item
                         </Button>
@@ -1138,8 +935,11 @@ export default function Home() {
               )}
 
               {/* Bookmark Grid Layout */}
-              {!isAskMode && !isBookmarksLoading && visible.length > 0 && (
-                <div style={{
+              {!isAskMode && visible.length > 0 && (
+                <div aria-busy={isBusy} style={{
+                  // Stays up while newer results load, so the page never blanks
+                  opacity: isSearching ? 0.55 : 1,
+                  transition: "opacity 0.15s ease",
                   display: "grid",
                   gridTemplateColumns: isMounted ? (isMobile ? "1fr" : "repeat(auto-fill, minmax(380px, 1fr))") : "repeat(auto-fill, minmax(380px, 1fr))",
                   gap: "20px",
@@ -1157,7 +957,7 @@ export default function Home() {
                       setDeleteTargetId={setDeleteTargetId}
                       getCategoryColor={getCategoryColor}
                       timeAgo={timeAgo}
-                      onClick={() => setSelectedBookmarkId(bookmark.id)}
+                      onClick={() => openItem(bookmark)}
                     />
                   ))}
                 </div>
@@ -1167,9 +967,9 @@ export default function Home() {
 
             {/* Right Sliding Detail Panel */}
             <DetailPanel
-              isOpen={selectedBookmarkId !== null}
-              bookmark={selectedBookmark}
-              onClose={() => setSelectedBookmarkId(null)}
+              isOpen={openedItem !== null}
+              bookmark={openedItem}
+              onClose={() => openItem(null)}
               onOpenEdit={openEdit}
               onToggleArchive={toggleArchive}
               onDelete={setDeleteTargetId}
@@ -1178,7 +978,7 @@ export default function Home() {
               isMobile={isMobile}
               relatedBookmarks={relatedBookmarks}
               isRelatedLoading={isRelatedLoading}
-              onSelectBookmark={setSelectedBookmarkId}
+              onSelectBookmark={openItem}
               onReanalyze={handleReanalyze}
               reanalyzingId={reanalyzingId}
             />
@@ -1197,7 +997,7 @@ export default function Home() {
       {/* ══════════════════════════ ADD / EDIT DIALOG ════════════════════════ */}
       <AddEditDialog
         isOpen={isDialogOpen}
-        editingId={editingId}
+        editingId={editing?.id ?? null}
         isDocument={isEditingDocument}
         title={title}
         setTitle={setTitle}
@@ -1214,7 +1014,7 @@ export default function Home() {
         error={error}
         loading={loading}
         onClose={closeDialog}
-        onSave={editingId ? updateBookmark : addBookmark}
+        onSave={editing ? updateBookmark : addBookmark}
         onUploadFiles={(files) => { uploadFiles(files); closeDialog(); }}
       />
 

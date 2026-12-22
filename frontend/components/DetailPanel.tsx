@@ -1,9 +1,9 @@
 import React from "react";
 import { useAuth } from "@clerk/nextjs";
+import { API_BASE } from "../app/config";
 import { Bookmark } from "../app/types";
 import IconButton from "./ui/IconButton";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 interface DetailPanelProps {
   isOpen: boolean;
@@ -17,7 +17,7 @@ interface DetailPanelProps {
   isMobile: boolean;
   relatedBookmarks: Bookmark[];
   isRelatedLoading: boolean;
-  onSelectBookmark: (id: number) => void;
+  onSelectBookmark: (item: Bookmark) => void;
   onReanalyze: (id: number) => void;
   reanalyzingId: number | null;
 }
@@ -279,7 +279,7 @@ export default function DetailPanel({
                 return (
                   <button
                     key={rel.id}
-                    onClick={() => onSelectBookmark(rel.id)}
+                    onClick={() => onSelectBookmark(rel)}
                     className="focus-ring flex w-full items-center gap-2.5 rounded-[10px] border border-(--border) bg-(--surface) px-3 py-2.5 text-left outline-none transition-colors duration-150 hover:border-(--accent)/25 hover:bg-(--surface-hover)"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
