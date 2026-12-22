@@ -6,6 +6,8 @@ import Card from "./ui/Card";
 interface AddEditDialogProps {
   isOpen: boolean;
   editingId: number | null;
+  /** Editing an uploaded document, which has no URL. */
+  isDocument: boolean;
   title: string;
   setTitle: (t: string) => void;
   url: string;
@@ -35,6 +37,7 @@ const hintClass = "mb-0 mt-1 text-[11px] text-(--text-muted)";
 export default function AddEditDialog({
   isOpen,
   editingId,
+  isDocument,
   title,
   setTitle,
   url,
@@ -178,17 +181,19 @@ export default function AddEditDialog({
         </div>
 
         {/* URL field */}
-        <div className="mb-4">
-          <label htmlFor="bookmark-url" className={labelClass}>URL</label>
-          <input
-            id="bookmark-url"
-            placeholder="https://..."
-            value={url}
-            onChange={e => setUrl(e.target.value)}
-            onKeyDown={handleKeyDown}
-            className={inputClass}
-          />
-        </div>
+        {!isDocument && (
+          <div className="mb-4">
+            <label htmlFor="bookmark-url" className={labelClass}>URL</label>
+            <input
+              id="bookmark-url"
+              placeholder="https://..."
+              value={url}
+              onChange={e => setUrl(e.target.value)}
+              onKeyDown={handleKeyDown}
+              className={inputClass}
+            />
+          </div>
+        )}
 
         {/* Category override */}
         <div className="mb-5">

@@ -91,7 +91,8 @@ export default function Home() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState("");
+  const [notice, setNotice] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // --- Add/Edit Form State ---
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -196,13 +197,12 @@ export default function Home() {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
-      if (res.ok && Array.isArray(data)) {
-        setBookmarks(data);
-      } else {
-        setBookmarks([]);
-      }
+      if (!res.ok || !Array.isArray(data)) throw new Error();
+      setBookmarks(data);
+      setLoadFailed(false);
     } catch {
       setBookmarks([]);
+      setLoadFailed(true);
     } finally {
       setIsBookmarksLoading(false);
     }
@@ -215,17 +215,16 @@ export default function Home() {
       setIsBookmarksLoading(true);
       const token = await getToken();
       if (!token) return;
-      const res = await fetch(`${API_BASE}/search?q=${query}`, {
+      const res = await fetch(`${API_BASE}/search?q=${encodeURIComponent(query)}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
-      if (res.ok && Array.isArray(data)) {
-        setBookmarks(data);
-      } else {
-        setBookmarks([]);
-      }
+      if (!res.ok || !Array.isArray(data)) throw new Error();
+      setBookmarks(data);
+      setLoadFailed(false);
     } catch {
       setBookmarks([]);
+      setLoadFailed(true);
     } finally {
       setIsBookmarksLoading(false);
     }
@@ -428,21 +427,25 @@ export default function Home() {
       }
     } catch {
       setBookmarks(prev => prev.filter(b => b.id !== optimisticId));
-      setError("Failed to save bookmark.");
+      setNotice("Failed to save bookmark.");
     }
   }
 
   // --- Bookmark Edit Actions ---
   async function updateBookmark() {
-    if (!title.trim() || !url.trim()) { setError("Please enter both title and URL."); return; }
-    
-    let normalizedUrl = url.trim();
-    if (!normalizedUrl.includes("://")) {
-      normalizedUrl = "https://" + normalizedUrl;
-    }
-    
-    try { new URL(normalizedUrl); } catch { setError("Please enter a valid URL (e.g. https://example.com)."); return; }
     if (editingId === null) return;
+    if (!title.trim()) { setError("Please enter a title."); return; }
+
+    // Uploaded documents have no URL to edit.
+    let normalizedUrl: string | null = null;
+    if (!isEditingDocument) {
+      if (!url.trim()) { setError("Please enter both title and URL."); return; }
+      normalizedUrl = url.trim();
+      if (!normalizedUrl.includes("://")) {
+        normalizedUrl = "https://" + normalizedUrl;
+      }
+      try { new URL(normalizedUrl); } catch { setError("Please enter a valid URL (e.g. https://example.com)."); return; }
+    }
 
     const targetId = editingId;
     const originalTitle = title;
@@ -463,8 +466,8 @@ export default function Home() {
         url: originalUrl,
         category: finalCategory || b.category,
         tags: tagsArray,
-        status: urlChanged || !finalCategory ? "processing" : b.status,
-        summary: urlChanged || !finalCategory ? "AI is re-analyzing..." : b.summary
+        status: urlChanged ? "processing" : b.status,
+        summary: urlChanged ? "AI is re-analyzing..." : b.summary
       } : b)
     );
 
@@ -502,7 +505,7 @@ export default function Home() {
       }
     } catch {
       fetchBookmarks();
-      setError("Failed to update bookmark.");
+      setNotice("Failed to update bookmark.");
     }
   }
 
@@ -511,28 +514,16 @@ export default function Home() {
     setReanalyzingId(id);
     try {
       const token = await getToken();
-      const target = bookmarks.find(b => b.id === id);
-      if (!target) return;
-
-      const res = await fetch(`${API_BASE}/bookmarks/${id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          title: target.title,
-          url: target.url,
-          category: target.category,
-          tags: target.tags || []
-        })
+      const res = await fetch(`${API_BASE}/bookmarks/${id}/reanalyze`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` }
       });
-
-      if (res.ok) {
-        fetchBookmarks();
-      }
-    } catch (err) {
-      console.error("Failed to reanalyze bookmark:", err);
+      if (!res.ok) throw new Error();
+      // Comes back as "processing"; polling picks up the result.
+      const { data } = await res.json();
+      setBookmarks(prev => prev.map(b => b.id === id ? data : b));
+    } catch {
+      setNotice("Couldn't re-analyze this item. Please try again in a minute.");
     } finally {
       setReanalyzingId(null);
     }
@@ -555,7 +546,7 @@ export default function Home() {
       fetchBookmarks();
     } catch {
       setDeleteTargetId(null);
-      setError("Delete failed.");
+      setNotice("Delete failed.");
     }
   }
 
@@ -573,10 +564,10 @@ export default function Home() {
           setSelectedBookmarkId(null);
         }
       } else {
-        setError("Failed to archive/unarchive bookmark.");
+        setNotice("Failed to archive/unarchive bookmark.");
       }
     } catch {
-      setError("An error occurred.");
+      setNotice("An error occurred.");
     }
   }
 
@@ -651,12 +642,12 @@ export default function Home() {
     e.target.value = "";
 
     if (!file.name.endsWith(".html")) {
-      setError("Please select a valid exported HTML bookmark file.");
+      setNotice("Please select a valid exported HTML bookmark file.");
       return;
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      setError("Import file exceeds the 2MB size limit.");
+      setNotice("Import file exceeds the 2MB size limit.");
       return;
     }
 
@@ -684,7 +675,7 @@ export default function Home() {
       alert(resData.message);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to parse and import bookmark file.";
-      setError(msg);
+      setNotice(msg);
     } finally {
       setLoading(false);
     }
@@ -693,7 +684,7 @@ export default function Home() {
   // --- Document upload (PDF / text / markdown / docx) ---
   const uploadFiles = useCallback(async (files: File[]) => {
     if (!files.length) return;
-    setUploadNotice("");
+    setNotice("");
     const token = await getToken();
     let failures = 0;
     for (const file of files) {
@@ -708,7 +699,7 @@ export default function Home() {
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           failures++;
-          setUploadNotice(errData.detail || `Couldn't upload ${file.name}.`);
+          setNotice(errData.detail || `Couldn't upload ${file.name}.`);
           continue;
         }
         const resData = await res.json();
@@ -718,11 +709,11 @@ export default function Home() {
         }
       } catch {
         failures++;
-        setUploadNotice(`Couldn't upload ${file.name}.`);
+        setNotice(`Couldn't upload ${file.name}.`);
       }
     }
     if (!failures && files.length > 1) {
-      setUploadNotice(`Uploading ${files.length} documents…`);
+      setNotice(`Uploading ${files.length} documents…`);
     }
   }, [getToken]);
 
@@ -757,7 +748,7 @@ export default function Home() {
 
   // --- Modal Helpers ---
   function openEdit(bookmark: Bookmark) {
-    setTitle(bookmark.title);
+    setTitle(bookmark.title || bookmark.file_name || "");
     setUrl(bookmark.url ?? "");
     setEditingId(bookmark.id);
     setSelectedCategory(bookmark.category || null);
@@ -823,6 +814,8 @@ export default function Home() {
   }, [safeBookmarks, selectedBookmarkId]);
 
   // --- Dynamic Layout Calculations ---
+  const isEditingDocument = editingId !== null
+    && (safeBookmarks.find(b => b.id === editingId)?.source_type ?? "url") !== "url";
   const isAskMode = composerMode === "ask";
   // An empty Ask view keeps the hero composer and scrolls like the vault does;
   // once there is a transcript the column switches to a fixed-height chat
@@ -971,12 +964,12 @@ export default function Home() {
                 />
               )}
 
-              {/* Upload notice (multi-file / errors) */}
-              {uploadNotice && (
-                <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-(--border) bg-(--surface) px-3.5 py-2 text-[13px] text-(--text-secondary)">
-                  <span>{uploadNotice}</span>
+              {/* Notice bar: upload progress and failed actions */}
+              {notice && (
+                <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-(--border) bg-(--surface) px-3.5 py-2 text-[13px] text-(--text-secondary)">
+                  <span>{notice}</span>
                   <button
-                    onClick={() => setUploadNotice("")}
+                    onClick={() => setNotice("")}
                     aria-label="Dismiss"
                     className="focus-ring rounded-md px-1.5 text-(--text-muted) outline-none hover:text-(--text)"
                   >
@@ -1088,8 +1081,19 @@ export default function Home() {
                 </div>
               )}
 
+              {/* A failed request must never look like an empty vault */}
+              {!isAskMode && !isBookmarksLoading && loadFailed && (
+                <div role="alert" className="flex flex-col items-center gap-1.5 pt-20 text-center">
+                  <p className="text-[15px] font-semibold text-(--text-secondary)">Couldn&rsquo;t load your items</p>
+                  <p className="mb-3.5 text-[13px] text-(--text-muted)">
+                    The server didn&rsquo;t respond properly. Nothing in your vault has been deleted.
+                  </p>
+                  <Button onClick={() => searchBookmarks(searchQuery)}>Try again</Button>
+                </div>
+              )}
+
               {/* In-app empty states */}
-              {!isAskMode && !isBookmarksLoading && visible.length === 0 && (
+              {!isAskMode && !isBookmarksLoading && !loadFailed && visible.length === 0 && (
                 <div style={{ textAlign: "center", paddingTop: "80px", color: "var(--text-muted)" }}>
                   <div style={{
                     width: "64px", height: "64px", background: "var(--surface)",
@@ -1194,6 +1198,7 @@ export default function Home() {
       <AddEditDialog
         isOpen={isDialogOpen}
         editingId={editingId}
+        isDocument={isEditingDocument}
         title={title}
         setTitle={setTitle}
         url={url}

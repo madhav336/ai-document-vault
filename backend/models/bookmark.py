@@ -79,6 +79,11 @@ class Bookmark(Base):
 
     tags = Column(JSON, nullable=True)
 
+    # Tags exactly as the AI wrote them, before any edits by the user. This is what
+    # another user's identical item may copy. NULL means the enrichment must not
+    # be shared across users.
+    ai_tags = Column(JSON(none_as_null=True), nullable=True)
+
     key_insight = Column(String, nullable=True)
 
     created_at = Column(DateTime, server_default=func.now())

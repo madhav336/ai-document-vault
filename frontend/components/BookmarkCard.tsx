@@ -41,12 +41,13 @@ export default function BookmarkCard({
   const domain = getDomain(bookmark.url);
   const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
   const isProcessing = bookmark.status === "processing";
+  const isFailed = bookmark.status === "failed";
   const categoryColor = getCategoryColor(bookmark.category);
 
   // Subtitle under the title: domain for links, file info for documents.
   const subtitle = isUrl
     ? domain
-    : [bookmark.source_type?.toUpperCase(), bookmark.page_count ? `${bookmark.page_count} pages` : null]
+    : [bookmark.source_type?.toUpperCase(), bookmark.page_count ? `${bookmark.page_count} ${bookmark.page_count === 1 ? "page" : "pages"}` : null]
         .filter(Boolean)
         .join(" · ");
 
@@ -55,6 +56,9 @@ export default function BookmarkCard({
   // every item has. Keeps the row occupied on every card (so all cards are the
   // same height) while showing real content rather than a spacer.
   const insightText = bookmark.key_insight?.trim() || bookmark.summary?.trim() || "";
+  const bodyText = isFailed
+    ? bookmark.error_reason || "Processing failed. Open this item to retry."
+    : insightText && `💡 ${insightText}`;
 
   // Render tag pills
   const maxVisibleTags = 3;
@@ -117,6 +121,8 @@ export default function BookmarkCard({
             style={
               isProcessing
                 ? { background: "var(--surface-hover)", color: "var(--text-muted)", border: "1px solid var(--border)" }
+                : isFailed
+                ? { background: "var(--danger-bg)", color: "var(--danger)", border: "1px solid color-mix(in srgb, var(--danger) 35%, transparent)" }
                 : {
                     background: `color-mix(in srgb, ${categoryColor} 12%, transparent)`,
                     color: categoryColor,
@@ -124,7 +130,7 @@ export default function BookmarkCard({
                   }
             }
           >
-            {isProcessing ? "Analyzing..." : (bookmark.category || "Uncategorized")}
+            {isProcessing ? "Analyzing..." : isFailed ? "Failed" : (bookmark.category || "Uncategorized")}
           </span>
           <span className="text-[11px] text-(--text-muted)">{timeAgo(bookmark.created_at)}</span>
         </div>
@@ -148,9 +154,9 @@ export default function BookmarkCard({
       ) : (
         <p
           className="m-0 line-clamp-2 min-h-9 pr-5 text-(length:--text-sm) leading-[1.45] text-(--text-secondary)"
-          title={insightText || undefined}
+          title={bodyText || undefined}
         >
-          {insightText ? `💡 ${insightText}` : ""}
+          {bodyText}
         </p>
       )}
 
