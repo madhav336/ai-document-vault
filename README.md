@@ -105,6 +105,29 @@ Google Gemini API (summaries + embeddings) · Cloudflare R2 (file storage)
 
 ---
 
+## Retrieval Quality
+
+`backend/evals/` measures how often chat finds the passage that answers a question: 45 questions over 64 documents (305 passages) of the Next.js docs.
+
+| Right passage in the | Top 1 | Top 3 | Top 8 |
+| --- | --- | --- | --- |
+| Semantic search (used by chat) | 49% | 78% | **89%** |
+| Keyword search (BM25) | 42% | 58% | 69% |
+
+- **What it fixed:** the prompt only had room for about four of the eight passages, so the right one reached the model for 80% of questions. It is now 89%, with no added delay.
+- **What it ruled out:** adding keyword search to chat lowered top 8 to 80%.
+- **Questions the documents can't answer:** the model said so for 8 out of 8.
+
+The questions were written from randomly picked sentences before anything was measured. With 45 of them, each figure is accurate to roughly ±10 points.
+
+```bash
+cd backend
+python evals/retrieval.py            # needs GEMINI_API_KEY, and npm ci in frontend
+python evals/retrieval.py --answers  # also writes and checks the answers
+```
+
+---
+
 ## Local Setup
 
 ### Prerequisites

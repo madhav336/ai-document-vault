@@ -45,7 +45,9 @@ MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "20"))
 EMBED_BATCH_SIZE = 100
 CHAT_CHUNK_TOP_K = 8
 CHAT_CHUNK_DISTANCE = 0.65
-CHAT_CONTEXT_CHAR_BUDGET = 12000
+# Room for every retrieved passage. At 12,000 only about four of the eight fitted,
+# and evals/retrieval.py showed right answers being found and then cut.
+CHAT_CONTEXT_CHAR_BUDGET = CHAT_CHUNK_TOP_K * chunking.CHUNK_SIZE_CHARS
 CHAT_MODEL = "gemini-3-flash-preview"
 # What one chat request may send to the model, so a single call can't run up the bill
 CHAT_MAX_MESSAGE_CHARS = 4000
@@ -1145,8 +1147,9 @@ CHAT_SYSTEM_INSTRUCTION = (
 
 def find_relevant_chunks(db: Session, user_id: str, query_vector: list) -> list:
     """The passages closest to the question across the user's unarchived items,
-    as (chunk, parent item) pairs. The distance limit keeps irrelevant content
-    out of the prompt."""
+    as (chunk, parent item) pairs. The distance limit is loose: even unrelated
+    questions usually get passages, and the model is told to say when they don't
+    hold the answer."""
     distance = Chunk.embedding.cosine_distance(query_vector)
     return (
         db.query(Chunk, Bookmark)
@@ -1186,6 +1189,28 @@ def build_chat_context(chunk_hits: list) -> tuple[str, List[ChatSource]]:
         if budget <= 0:
             break
     return "\n\n".join(blocks), list(sources.values())
+
+
+def build_chat_prompt(
+    question: str, context: str, history: List[ChatMessage]
+) -> tuple[list, types.GenerateContentConfig]:
+    # Only the recent history, to keep token costs down
+    contents = [
+        types.Content(role=msg.role, parts=[types.Part.from_text(text=msg.content)])
+        for msg in history[-CHAT_MAX_HISTORY_MESSAGES:]
+    ]
+    contents.append(types.Content(
+        role="user",
+        parts=[types.Part.from_text(text=f"Context:\n{context}\n\nUser Question: {question}")]
+    ))
+    config = types.GenerateContentConfig(
+        system_instruction=CHAT_SYSTEM_INSTRUCTION,
+        temperature=0.3,
+        # The answer is already in the passages. More thinking only delayed the
+        # first word (about 4s instead of 1s) without better citations.
+        thinking_config=types.ThinkingConfig(thinking_level="low"),
+    )
+    return contents, config
 
 
 def _event(**data) -> str:
@@ -1273,22 +1298,8 @@ async def chat_with_vault(
     # connection for it.
     db.close()
 
-    # C. Ask Gemini, with only the recent history to keep token costs down
-    contents = [
-        types.Content(role=msg.role, parts=[types.Part.from_text(text=msg.content)])
-        for msg in payload.history[-CHAT_MAX_HISTORY_MESSAGES:]
-    ]
-    contents.append(types.Content(
-        role="user",
-        parts=[types.Part.from_text(text=f"Context:\n{context}\n\nUser Question: {clean_message}")]
-    ))
-    config = types.GenerateContentConfig(
-        system_instruction=CHAT_SYSTEM_INSTRUCTION,
-        temperature=0.3,
-        # The answer is already in the passages. More thinking only delayed the
-        # first word (about 4s instead of 1s) without better citations.
-        thinking_config=types.ThinkingConfig(thinking_level="low"),
-    )
+    # C. Ask Gemini
+    contents, config = build_chat_prompt(clean_message, context, payload.history)
 
     if payload.stream:
         return _streaming_response(_stream_answer(contents, config, sources))
