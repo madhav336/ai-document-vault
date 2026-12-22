@@ -1,17 +1,19 @@
-fastapi>=0.100.0
-uvicorn>=0.20.0
-pydantic>=2.0.0
-sqlalchemy>=2.0.0
-psycopg2-binary>=2.9.0
-python-dotenv>=1.0.0
-google-genai>=2.0.0
-pyjwt>=2.0.0
-beautifulsoup4>=4.12.0
-httpx>=0.24.0
-pgvector>=0.2.0
-python-multipart>=0.0.18
-alembic>=1.13.0
-slowapi>=0.1.9
-boto3>=1.34.0
-pypdf>=4.0.0
-python-docx>=1.1.0
+# Pinned so a deploy always installs what was tested. SQLAlchemy 2.1 looks for
+# the psycopg driver by default, so moving to it means changing drivers too.
+fastapi==0.136.3
+uvicorn==0.48.0
+pydantic==2.13.4
+sqlalchemy==2.0.50
+psycopg2-binary==2.9.12
+python-dotenv==1.2.2
+google-genai==2.6.0
+pyjwt==2.13.0
+beautifulsoup4==4.15.0
+httpx==0.28.1
+pgvector==0.4.2
+python-multipart==0.0.32
+alembic==1.18.5
+slowapi==0.1.10
+boto3==1.43.72
+pypdf==6.16.1
+python-docx==1.2.0
